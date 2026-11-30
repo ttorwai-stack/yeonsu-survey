@@ -537,7 +537,7 @@
             '<button class="btn sm" data-act="copy" data-id="' + esc(s.id) + '" title="이 설문 설정을 그대로 복사해 새 설문을 만들어요">복사해서 새로</button>' +
             '<button class="btn sm" data-act="toggle" data-id="' + esc(s.id) + '">' + (s.status === OPEN ? '마감하기' : '다시 열기') + '</button>' +
             (s.status === OPEN ? '<button class="btn sm" data-act="sched" data-id="' + esc(s.id) + '" title="정한 시각에 자동으로 마감해요">예약 마감</button>' : s.canDel === false ? '' : '<button class="btn sm danger" data-act="del" data-id="' + esc(s.id) + '" title="마감된 설문을 삭제해요 (결과 시트는 드라이브 휴지통으로)">삭제</button>') +
-            (s.sheetUrl && s.sheetUrl !== 'about:blank' ? '<a class="btn sm" href="' + esc(s.sheetUrl) + '" target="_blank" rel="noopener">시트</a>' : '') +
+            (s.canDel !== false && s.sheetUrl && s.sheetUrl !== 'about:blank' ? '<a class="btn sm" href="' + esc(s.sheetUrl) + '" target="_blank" rel="noopener">시트</a>' : '') +
             '</div></td></tr>';
         }).join('') + '</tbody></table></div></div>';
     }
@@ -849,7 +849,7 @@
       '<nav class="tabs"><button class="tab' + (tab === 'dash' ? ' on' : '') + '" data-tab="dash">결과</button><button class="tab' + (tab === 'cfg' ? ' on' : '') + '" data-tab="cfg">설문 설정</button></nav>' +
       '<button class="btn" id="copy-link">응답 링크 복사</button><button class="btn" id="toggle">' + (m.status === OPEN ? '마감하기' : '다시 열기') + '</button>' +
       (m.status === OPEN ? '<button class="btn" id="sched" title="정한 시각에 자동으로 마감해요">' + (m.closeAt ? esc(m.closeAt) + ' 마감 예정' : '예약 마감') + '</button>' : (SURVEYS.some(function (x) { return x.canDel === false; }) ? '' : '<button class="btn danger" id="del" title="마감된 설문을 삭제해요 (결과 시트는 드라이브 휴지통으로)">삭제</button>')) +
-      (m.sheetUrl && m.sheetUrl !== 'about:blank' ? '<a class="btn" href="' + esc(m.sheetUrl) + '" target="_blank" rel="noopener">시트 열기</a>' : '') +
+      (!SURVEYS.some(function (x) { return x.canDel === false; }) && m.sheetUrl && m.sheetUrl !== 'about:blank' ? '<a class="btn" href="' + esc(m.sheetUrl) + '" target="_blank" rel="noopener">시트 열기</a>' : '') +
       '</div></header><div class="wrap" id="body"></div>';
     root.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { if (b.dataset.tab === 'dash' && D.partial) return openSurvey(CUR, 'dash'); tab = b.dataset.tab; render(); }; });
     document.getElementById('back').onclick = loadList;
