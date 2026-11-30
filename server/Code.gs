@@ -638,15 +638,15 @@ function ensureRegHeaders_(sh) {
   REG_HEADERS.forEach(function (h, i) { if (!String(head[i] || '')) sh.getRange(1, i + 1).setValue(h).setFontWeight('bold'); });
 }
 
-/* ───────── 율곡피버 통행증 ─────────
- * 율곡피버 도구함에서 열면 ?yp=통행증 이 붙어 온다. 율곡피버 데이터 서버에 확인해
+/* ───────── 율곡FEVER! 통행증 ─────────
+ * 율곡FEVER! 도구함에서 열면 ?yp=통행증 이 붙어 온다. 율곡FEVER! 데이터 서버에 확인해
  * 관리자·편집 등급이면 비밀번호 없이 6시간짜리 관리 열쇠(ys_…)를 준다. */
 var YULGOK_PASS_URL = 'https://script.google.com/macros/s/AKfycbzQDRGtWNYkox_yIWs0bvAOpP6QzVYiySbfEe7phqas-_1In6WU3Y_x7sqgOo7KWkQj/exec';
 function yulgokPass_(yp) {
   yp = String(yp || '');
   if (!/^yp_[0-9a-f]{40}$/.test(yp)) throw new Error('통행증 형식이 아니에요.');
   var r = UrlFetchApp.fetch(YULGOK_PASS_URL, { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ fn: 'passCheck', pass: yp, app: '030d68e52b' }), muteHttpExceptions: true, followRedirects: true });
-  var o; try { o = JSON.parse(r.getContentText()); } catch (e) { throw new Error('율곡피버 확인 실패'); }
+  var o; try { o = JSON.parse(r.getContentText()); } catch (e) { throw new Error('율곡FEVER! 확인 실패'); }
   if (!o.ok) throw new Error(o.err || '통행증이 맞지 않아요.');
   return o.data;
 }
