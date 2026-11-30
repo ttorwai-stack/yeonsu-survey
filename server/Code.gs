@@ -24,7 +24,7 @@ var SHEET_RESP = '응답자';
 var SHEET_SCORE = '점수';
 var SHEET_REG = '설문목록';
 var FOLDER_NAME = '연수 설문';
-var REG_HEADERS = ['설문ID', '제목', '과정', '기수', '상태', '응답 수', '만든 날짜', '마지막 응답', '시트 ID', '시트 주소', '마감 예정'];
+var REG_HEADERS = ['설문ID', '제목', '과정', '기수', '상태', '응답 수', '만든 날짜', '마지막 응답', '시트 ID', '시트 주소', '마감 예정', '담당자메일', '담당자'];
 var STATUS_OPEN = '진행 중';
 var STATUS_CLOSED = '마감';
 var EDIT_KEY_HEADER = '수정키'; // 응답 수정용 열쇠. 관리 화면·엑셀에는 내보내지 않는다.
@@ -37,7 +37,6 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('설문 도구')
     .addItem('① 초기 설정', 'setup')
-    .addItem('관리자 비밀번호 변경', 'changeAdminKey')
     .addItem('웹앱 주소 보기', 'showUrls')
     .addItem('다른 관리자에게 공유하는 방법', 'showShareHelp')
     .addToUi();
@@ -84,28 +83,10 @@ function setup() {
   var folder = folder_();
   try { DriveApp.getFileById(ss.getId()).moveTo(folder); } catch (e) { /* 이동 권한이 없으면 그대로 둔다 */ }
 
-  if (!ui) { Logger.log('준비 완료. 비밀번호는 시트 메뉴 [설문 도구 → 관리자 비밀번호 변경]에서 설정하세요.'); return; }
-  if (!props.getProperty('ADMIN_KEY')) {
-    var r = ui.prompt('관리자 비밀번호 설정', '설문 관리 화면에 들어갈 때 쓸 비밀번호를 입력하세요.', ui.ButtonSet.OK);
-    var key = (r.getResponseText() || '').trim();
-    if (!key) { ui.alert('비밀번호가 비어 있어 설정하지 않았어요. 다시 실행해 주세요.'); return; }
-    props.setProperty('ADMIN_KEY', key);
-  }
+  if (!ui) { Logger.log('준비 완료. 관리 화면은 율곡FEVER!(구글 로그인)에서 권한을 받아 들어갑니다.'); return; }
   ui.alert('초기 설정 완료!\n\n드라이브에 「' + FOLDER_NAME + '」 폴더를 만들었어요.\n\n' +
     '다음 단계\n1) Apps Script에서 [배포 → 새 배포 → 웹 앱] (실행 사용자: 나 / 액세스 권한: 모든 사용자)\n' +
     '2) 시트 메뉴 [설문 도구 → 웹앱 주소 보기]로 내 관리자 페이지 주소 확인');
-}
-
-function changeAdminKey() {
-  var ui = SpreadsheetApp.getUi();
-  var r = ui.prompt('관리자 비밀번호 변경', '새 비밀번호를 입력하세요.', ui.ButtonSet.OK_CANCEL);
-  if (r.getSelectedButton() !== ui.Button.OK) return;
-  var key = (r.getResponseText() || '').trim();
-  if (!key) return;
-  var props = PropertiesService.getScriptProperties();
-  props.setProperty('ADMIN_KEY', key);
-  props.setProperty('INSTALL_SCRIPT', ScriptApp.getScriptId());
-  ui.alert('변경했어요.');
 }
 
 // ★ 응답·관리 화면(GitHub Pages) 주소. 내 GitHub Pages 주소로 바꾸세요. (끝에 / 포함)
@@ -379,27 +360,28 @@ function verifyKey(key) {
 }
 
 function listSurveys(key) {
-  requireKey_(key);
-  return listSurveys_(true).reverse();
+  var me = requireKey_(key);
+  return listSurveys_(true).filter(function (m) { return canTouch_(me, m); }).reverse()
+    .map(function (m) { var o = JSON.parse(JSON.stringify(m)); o.canDel = isTop_(me); o.ownerName = m.ownerName || (m.ownerEmail ? m.ownerEmail.split('@')[0] : '비버킹'); return o; });
 }
 
 /** 새 설문. srcId가 있으면 그 설문 설정을 복사하고, 없으면 tpl(post/pre/blank) 틀로 만든다. */
 function createSurvey(key, srcId, tpl) {
-  requireKey_(key);
+  var me = requireKey_(key);
   var cfg;
   if (srcId) {
     var src = findSurvey_(srcId);
-    if (!src) throw new Error('복사할 설문을 찾을 수 없어요.');
+    if (!src || !canTouch_(me, src)) throw new Error('복사할 설문을 찾을 수 없어요.');
     cfg = readConfig_(src.sheetId);
     cfg.title = '(복사) ' + cfg.title;
   } else {
     cfg = templateConfig_(tpl);
   }
-  return createSurveyFromConfig_(cfg);
+  return createSurveyFromConfig_(cfg, me);
 }
 
 /** 설정으로 설문 스프레드시트를 만들고 목록에 등록한다. (편집기에서 직접 실행할 때도 사용) */
-function createSurveyFromConfig_(cfg) {
+function createSurveyFromConfig_(cfg, me) {
   var err = validateConfig_(cfg);
   if (err) throw new Error(err);
   var ss = SpreadsheetApp.create(cfg.title);
@@ -415,13 +397,15 @@ function createSurveyFromConfig_(cfg) {
 
   var id = Utilities.getUuid().replace(/-/g, '').slice(0, 10);
   var now = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
-  registry_().appendRow([id, cfg.title, cfg.course, cfg.cohort, STATUS_OPEN, 0, now, '', ss.getId(), ss.getUrl()]);
+  var reg = registry_();
+  ensureRegHeaders_(reg);
+  reg.appendRow([id, cfg.title, cfg.course, cfg.cohort, STATUS_OPEN, 0, now, '', ss.getId(), ss.getUrl(), '', me && !me.top ? me.email : '', me && !me.top ? me.name : '']);
   cacheDel_(CACHE_LIST_KEY);
   return { id: id };
 }
 
 function setSurveyStatus(key, id, status) {
-  requireKey_(key);
+  requireOwn_(key, id);
   if (status !== STATUS_OPEN && status !== STATUS_CLOSED) throw new Error('잘못된 상태예요.');
   var fields = { '상태': status };
   // 예약 시각이 이미 지난 설문을 다시 열면, 바로 또 닫히지 않도록 예약을 해제한다
@@ -436,7 +420,7 @@ function setSurveyStatus(key, id, status) {
  * 결과 시트는 드라이브 휴지통으로 옮기므로 30일 안에는 복구할 수 있다. 목록(설문목록 시트)에서는 줄을 지운다.
  */
 function deleteSurvey(key, id) {
-  requireKey_(key);
+  if (!isTop_(requireKey_(key))) throw new Error('설문 삭제는 율곡FEVER! 설문 「관리」 권한만 할 수 있어요.');
   var m = findSurvey_(id);
   if (!m) throw new Error('설문을 찾을 수 없어요.');
   if (m.status !== STATUS_CLOSED) throw new Error('진행 중인 설문은 삭제할 수 없어요. 먼저 [마감하기]를 눌러 주세요.');
@@ -459,7 +443,7 @@ function deleteSurvey(key, id) {
 
 /** 자동 마감 시각 예약. closeAt = "yyyy-MM-dd HH:mm"(한국 시간). 빈 값이면 예약 해제. */
 function setCloseAt(key, id, closeAt) {
-  requireKey_(key);
+  requireOwn_(key, id);
   closeAt = String(closeAt || '').trim();
   if (closeAt) {
     if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(closeAt)) throw new Error('마감 시각 형식이 맞지 않아요. 예: 2026-11-01 23:59');
@@ -471,7 +455,7 @@ function setCloseAt(key, id, closeAt) {
 }
 
 function getResults(key, id) {
-  requireKey_(key);
+  requireOwn_(key, id);
   var m = listSurveys_(true).filter(function (x) { return x.id === String(id); })[0];
   if (!m) throw new Error('설문을 찾을 수 없어요.');
   var ss = SpreadsheetApp.openById(m.sheetId);
@@ -515,7 +499,7 @@ function appendToTable_(t, headers, objs) {
 }
 
 function saveConfig(key, id, cfg) {
-  requireKey_(key);
+  requireOwn_(key, id);
   var err = validateConfig_(cfg);
   if (err) throw new Error(err);
   var m = findSurvey_(id);
@@ -586,7 +570,7 @@ function listSurveys_(fresh) {
   var list = [], rowOf = [];
   rows.forEach(function (r, i) {
     if (!r[0]) return;
-    list.push({ id: r[0], title: r[1], course: r[2], cohort: r[3], status: r[4], count: +r[5] || 0, created: r[6], last: r[7], sheetId: r[8], sheetUrl: r[9], closeAt: r[10] || '' });
+    list.push({ id: r[0], title: r[1], course: r[2], cohort: r[3], status: r[4], count: +r[5] || 0, created: r[6], last: r[7], sheetId: r[8], sheetUrl: r[9], closeAt: r[10] || '', ownerEmail: String(r[11] || '').toLowerCase(), ownerName: r[12] || '' });
     rowOf.push(i + 2);
   });
   list = applySchedule_(list);
@@ -632,12 +616,26 @@ function readConfig_(sheetId) {
   return normalizeConfig_(cfg);
 }
 
-function checkKey_(key) {
-  var props = PropertiesService.getScriptProperties();
-  var real = props.getProperty('ADMIN_KEY');
+/** 관리 열쇠(ys_…) → {email, name, perm, top}. 율곡FEVER!에서 받은 열쇠만 씀(따로 비밀번호 없음). */
+function sess_(key) {
   key = String(key || '');
-  if (/^ys_[0-9a-f]{64}$/.test(key)) return installed_() && !!CacheService.getScriptCache().get('svy-sess-' + key);  // 율곡피버 통행증으로 받은 열쇠
-  return installed_() && !!real && key === real;
+  if (!installed_() || !/^ys_[0-9a-f]{64}$/.test(key)) return null;
+  var v = CacheService.getScriptCache().get('svy-sess-' + key);
+  if (!v) return null;
+  try { var o = JSON.parse(v); return o && o.email ? o : null; } catch (e) { return null; }
+}
+function checkKey_(key) { return !!sess_(key); }
+function isTop_(me) { return !!(me && me.top); }
+/** 관리: 모든 설문 / 담당: 자기가 만든 설문만 (담당자 칸이 빈 옛 설문은 관리만) */
+function canTouch_(me, m) { return isTop_(me) || (!!m.ownerEmail && m.ownerEmail === me.email); }
+function requireOwn_(key, id) {
+  var me = requireKey_(key), m = findSurvey_(id);
+  if (!m || !canTouch_(me, m)) throw new Error('이 설문은 담당자만 볼 수 있어요.');
+  return me;
+}
+function ensureRegHeaders_(sh) {
+  var head = sh.getRange(1, 1, 1, REG_HEADERS.length).getValues()[0];
+  REG_HEADERS.forEach(function (h, i) { if (!String(head[i] || '')) sh.getRange(1, i + 1).setValue(h).setFontWeight('bold'); });
 }
 
 /* ───────── 율곡피버 통행증 ─────────
@@ -647,21 +645,24 @@ var YULGOK_PASS_URL = 'https://script.google.com/macros/s/AKfycbzQDRGtWNYkox_yIW
 function yulgokPass_(yp) {
   yp = String(yp || '');
   if (!/^yp_[0-9a-f]{40}$/.test(yp)) throw new Error('통행증 형식이 아니에요.');
-  var r = UrlFetchApp.fetch(YULGOK_PASS_URL, { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ fn: 'passCheck', pass: yp }), muteHttpExceptions: true, followRedirects: true });
+  var r = UrlFetchApp.fetch(YULGOK_PASS_URL, { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ fn: 'passCheck', pass: yp, app: '030d68e52b' }), muteHttpExceptions: true, followRedirects: true });
   var o; try { o = JSON.parse(r.getContentText()); } catch (e) { throw new Error('율곡피버 확인 실패'); }
   if (!o.ok) throw new Error(o.err || '통행증이 맞지 않아요.');
   return o.data;
 }
 function passLogin(yp) {
   var who = yulgokPass_(yp);
-  if (who.role !== '관리자' && who.role !== '편집') throw new Error('율곡피버 등급으로는 설문 관리에 들어올 수 없어요.');
+  var perm = who.owner ? '관리' : String(who.perm || '');
+  if (perm !== '관리' && perm !== '담당') throw new Error('설문 관리 권한이 없어요. 율곡FEVER!에서 권한을 받으세요.');
   var sess = 'ys_' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-  CacheService.getScriptCache().put('svy-sess-' + sess, who.email, 21600);
+  CacheService.getScriptCache().put('svy-sess-' + sess, JSON.stringify({ email: String(who.email).toLowerCase(), name: who.name || '', perm: perm, top: perm === '관리' }), 21600);
   return sess;
 }
 
 function requireKey_(key) {
-  if (!checkKey_(key)) throw new Error('비밀번호가 맞지 않아요.');
+  var me = sess_(key);
+  if (!me) throw new Error('LOGIN: 율곡FEVER!에서 다시 들어와 주세요.');
+  return me;
 }
 
 /** 헤더가 없으면 오른쪽에 추가하고, 객체 배열을 헤더 순서에 맞춰 이어 붙인다. */

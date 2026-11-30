@@ -446,7 +446,14 @@
   var CRV = { metric: 'both', sort: 'pos' };
 
   /* ───── 로그인 ───── */
+  var HUB_GO = 'https://ttorwai-stack.github.io/yulgok-fever/?go=030d68e52b';
   function showLogin(msg) {
+    if (MODE !== 'mock') {
+      // 따로 비밀번호 없음: 율곡FEVER!(구글 로그인)에서 권한을 받아 들어온다
+      root.innerHTML = '<div class="login"><h2>설문 관리</h2><p class="muted" style="margin:0 0 12px;line-height:1.6">율곡FEVER!에서 구글 계정으로 들어와 주세요.<br>설문 관리 권한은 율곡FEVER!에서 받습니다.</p>' +
+        (msg ? '<div class="err">' + esc(msg) + '</div>' : '') + '<a class="btn primary" style="display:block;text-align:center;padding:11px" target="_top" href="' + HUB_GO + '">율곡FEVER!로 들어가기</a></div>';
+      return;
+    }
     root.innerHTML = '<form class="login" id="lf"><h2>설문 관리 · 관리자</h2><input type="password" id="pw" placeholder="관리자 비밀번호" autocomplete="current-password" autofocus>' +
       '<div class="err">' + esc(msg || '') + '</div><button class="btn primary" style="width:100%;padding:11px">들어가기</button>' +
       (MODE === 'http' ? '<div class="srv">' + (API_ID ? '연결된 서버: …' + esc(API_ID.slice(-8)) + (API_ID === DEFAULT_API_ID ? ' (기본)' : '') : '연결된 서버 없음') + ' <button type="button" class="btn sm" id="chg-api">서버 변경</button></div>' : '') + '</form>';
@@ -481,7 +488,7 @@
       var pre = SURVEYS.filter(function (s) { return s.status === OPEN; }).slice(0, 2);
       if (!pre.length && SURVEYS[0]) pre = [SURVEYS[0]];
       pre.forEach(function (s) { fetchResults(s.id).catch(function () { /* 누를 때 다시 시도 */ }); });
-    }).catch(function (e) { loading(null); KEY = ''; ss('svy-admin', ''); showLogin(errMsg(e)); });
+    }).catch(function (e) { loading(null); KEY = ''; ss('svy-admin', ''); showLogin(String(errMsg(e)).replace(/^LOGIN: /, '')); });
   }
 
   // 결과 요청은 설문마다 2분간 재사용한다 (미리 받기·진행 중인 요청 포함). 새로고침 버튼은 force로 새로 받는다.
@@ -521,7 +528,7 @@
     } else {
       h += '<div class="card"><div class="tbl-wrap"><table id="svy-tbl"><thead><tr><th>설문</th><th>상태</th><th class="num">응답</th><th>만든 날짜</th><th>마지막 응답</th><th>작업</th></tr></thead><tbody>' +
         SURVEYS.map(function (s) {
-          return '<tr><td class="c-t"><button class="svy-t" data-act="dash" data-id="' + esc(s.id) + '">' + esc(s.title) + '</button><div class="muted" style="font-size:12.5px">' + esc([s.course, s.cohort].filter(Boolean).join(' · ')) + '</div></td>' +
+          return '<tr><td class="c-t"><button class="svy-t" data-act="dash" data-id="' + esc(s.id) + '">' + esc(s.title) + '</button><div class="muted" style="font-size:12.5px">' + esc([s.course, s.cohort, s.canDel && s.ownerName ? '담당 ' + s.ownerName : ''].filter(Boolean).join(' · ')) + '</div></td>' +
             '<td class="c-st">' + statusBadge(s.status) + (s.status === OPEN && s.closeAt ? '<div class="muted" style="font-size:12px;white-space:nowrap">' + esc(s.closeAt) + ' 마감 예정</div>' : '') + '</td><td class="num c-m" data-l="응답">' + s.count + '</td><td class="muted c-m" data-l="만든 날짜">' + esc(fmtWhen(s.created)) + '</td><td class="muted c-m" data-l="마지막 응답">' + esc(fmtWhen(s.last) || '–') + '</td>' +
             '<td class="c-act"><div class="acts">' +
             '<button class="btn sm" data-act="dash" data-id="' + esc(s.id) + '">결과</button>' +
@@ -529,7 +536,7 @@
             '<button class="btn sm" data-act="link" data-id="' + esc(s.id) + '">링크 복사</button>' +
             '<button class="btn sm" data-act="copy" data-id="' + esc(s.id) + '" title="이 설문 설정을 그대로 복사해 새 설문을 만들어요">복사해서 새로</button>' +
             '<button class="btn sm" data-act="toggle" data-id="' + esc(s.id) + '">' + (s.status === OPEN ? '마감하기' : '다시 열기') + '</button>' +
-            (s.status === OPEN ? '<button class="btn sm" data-act="sched" data-id="' + esc(s.id) + '" title="정한 시각에 자동으로 마감해요">예약 마감</button>' : '<button class="btn sm danger" data-act="del" data-id="' + esc(s.id) + '" title="마감된 설문을 삭제해요 (결과 시트는 드라이브 휴지통으로)">삭제</button>') +
+            (s.status === OPEN ? '<button class="btn sm" data-act="sched" data-id="' + esc(s.id) + '" title="정한 시각에 자동으로 마감해요">예약 마감</button>' : s.canDel === false ? '' : '<button class="btn sm danger" data-act="del" data-id="' + esc(s.id) + '" title="마감된 설문을 삭제해요 (결과 시트는 드라이브 휴지통으로)">삭제</button>') +
             (s.sheetUrl && s.sheetUrl !== 'about:blank' ? '<a class="btn sm" href="' + esc(s.sheetUrl) + '" target="_blank" rel="noopener">시트</a>' : '') +
             '</div></td></tr>';
         }).join('') + '</tbody></table></div></div>';
@@ -841,7 +848,7 @@
     root.innerHTML = '<header class="top"><div class="wrap top-in"><button class="back" id="back">← 설문 목록</button><h1>' + esc(D.config.title) + statusBadge(m.status) + '</h1>' +
       '<nav class="tabs"><button class="tab' + (tab === 'dash' ? ' on' : '') + '" data-tab="dash">결과</button><button class="tab' + (tab === 'cfg' ? ' on' : '') + '" data-tab="cfg">설문 설정</button></nav>' +
       '<button class="btn" id="copy-link">응답 링크 복사</button><button class="btn" id="toggle">' + (m.status === OPEN ? '마감하기' : '다시 열기') + '</button>' +
-      (m.status === OPEN ? '<button class="btn" id="sched" title="정한 시각에 자동으로 마감해요">' + (m.closeAt ? esc(m.closeAt) + ' 마감 예정' : '예약 마감') + '</button>' : '<button class="btn danger" id="del" title="마감된 설문을 삭제해요 (결과 시트는 드라이브 휴지통으로)">삭제</button>') +
+      (m.status === OPEN ? '<button class="btn" id="sched" title="정한 시각에 자동으로 마감해요">' + (m.closeAt ? esc(m.closeAt) + ' 마감 예정' : '예약 마감') + '</button>' : (SURVEYS.some(function (x) { return x.canDel === false; }) ? '' : '<button class="btn danger" id="del" title="마감된 설문을 삭제해요 (결과 시트는 드라이브 휴지통으로)">삭제</button>')) +
       (m.sheetUrl && m.sheetUrl !== 'about:blank' ? '<a class="btn" href="' + esc(m.sheetUrl) + '" target="_blank" rel="noopener">시트 열기</a>' : '') +
       '</div></header><div class="wrap" id="body"></div>';
     root.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { if (b.dataset.tab === 'dash' && D.partial) return openSurvey(CUR, 'dash'); tab = b.dataset.tab; render(); }; });
@@ -1710,10 +1717,11 @@
   var YP = new URLSearchParams(location.search).get('yp');
   if (YP && MODE === 'http') {
     try { var u = new URL(location.href); u.searchParams.delete('yp'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { /* 무시 */ }
-    loading('율곡피버 등급 확인 중');
+    loading('율곡FEVER! 권한 확인 중');
     api('passLogin', YP).then(function (k) { KEY = k; loadList(); })
-      .catch(function (e) { loading(null); if (KEY) loadList(); else showLogin('율곡피버 확인 실패: ' + errMsg(e)); });
+      .catch(function (e) { loading(null); if (KEY) loadList(); else showLogin(errMsg(e)); });
   } else if (KEY) loadList();
+  else if (MODE === 'http' && !/[?&]api=/.test(location.search)) location.replace(HUB_GO);
   else showLogin();
 })();
 </script>
