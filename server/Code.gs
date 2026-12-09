@@ -361,8 +361,8 @@ function verifyKey(key) {
 
 function listSurveys(key) {
   var me = requireKey_(key);
-  return listSurveys_(true).filter(function (m) { return canTouch_(me, m); }).reverse()
-    .map(function (m) { var o = JSON.parse(JSON.stringify(m)); o.canDel = isTop_(me); o.ownerName = m.ownerName || (m.ownerEmail ? m.ownerEmail.split('@')[0] : '비버킹'); return o; });
+  // 목록·결과는 담당도 모든 설문을 본다. 설정·마감·삭제 등 바꾸는 일은 자기 설문만(관리는 전부).
+  return listSurveys_(true).reverse().map(function (m) { return viewMeta_(me, m); });
 }
 
 /** 새 설문. srcId가 있으면 그 설문 설정을 복사하고, 없으면 tpl(post/pre/blank) 틀로 만든다. */
@@ -420,7 +420,7 @@ function setSurveyStatus(key, id, status) {
  * 결과 시트는 드라이브 휴지통으로 옮기므로 30일 안에는 복구할 수 있다. 목록(설문목록 시트)에서는 줄을 지운다.
  */
 function deleteSurvey(key, id) {
-  if (!isTop_(requireKey_(key))) throw new Error('설문 삭제는 율곡FEVER! 설문 「관리」 권한만 할 수 있어요.');
+  requireOwn_(key, id);
   var m = findSurvey_(id);
   if (!m) throw new Error('설문을 찾을 수 없어요.');
   if (m.status !== STATUS_CLOSED) throw new Error('진행 중인 설문은 삭제할 수 없어요. 먼저 [마감하기]를 눌러 주세요.');
@@ -455,7 +455,7 @@ function setCloseAt(key, id, closeAt) {
 }
 
 function getResults(key, id) {
-  requireOwn_(key, id);
+  var me = requireKey_(key);
   var m = listSurveys_(true).filter(function (x) { return x.id === String(id); })[0];
   if (!m) throw new Error('설문을 찾을 수 없어요.');
   var ss = SpreadsheetApp.openById(m.sheetId);
@@ -469,7 +469,7 @@ function getResults(key, id) {
   mergeQueue_(ss, cfg, resp, scores);
   var k = resp.headers.indexOf(EDIT_KEY_HEADER);
   if (k >= 0) { resp.headers.splice(k, 1); resp.rows.forEach(function (r) { r.splice(k, 1); }); }
-  return { meta: m, config: cfg, resp: resp, scores: scores };
+  return { meta: viewMeta_(me, m), config: cfg, resp: resp, scores: scores };
 }
 
 /** 수신함의 미처리 응답(응답자 시트에 아직 없는 응답ID)을 표(headers/rows)에 메모리로만 더한다. */
@@ -630,8 +630,17 @@ function isTop_(me) { return !!(me && me.top); }
 function canTouch_(me, m) { return isTop_(me) || (!!m.ownerEmail && m.ownerEmail === me.email); }
 function requireOwn_(key, id) {
   var me = requireKey_(key), m = findSurvey_(id);
-  if (!m || !canTouch_(me, m)) throw new Error('이 설문은 담당자만 볼 수 있어요.');
+  if (!m || !canTouch_(me, m)) throw new Error('다른 담당자의 설문은 결과 보기·출력·내려받기만 할 수 있어요.');
   return me;
+}
+/** 화면에 보낼 설문 정보: mine=바꿀 수 있음(설정·마감·삭제), top=관리. 결과 시트 주소는 관리에게만. */
+function viewMeta_(me, m) {
+  var o = JSON.parse(JSON.stringify(m));
+  o.mine = canTouch_(me, m); o.top = isTop_(me); o.canDel = o.mine;
+  o.ownerName = m.ownerName || (m.ownerEmail ? m.ownerEmail.split('@')[0] : '비버킹');
+  if (!o.top) { o.sheetUrl = ''; o.sheetId = ''; }
+  delete o.ownerEmail;
+  return o;
 }
 function ensureRegHeaders_(sh) {
   var head = sh.getRange(1, 1, 1, REG_HEADERS.length).getValues()[0];
