@@ -371,7 +371,8 @@ function createSurvey(key, srcId, tpl) {
   var cfg;
   if (srcId) {
     var src = findSurvey_(srcId);
-    if (!src || !canTouch_(me, src)) throw new Error('복사할 설문을 찾을 수 없어요.');
+    // 남의 설문도 서식으로 복사할 수 있다. 복사본은 복사한 사람 것(응답은 옮기지 않음).
+    if (!src) throw new Error('복사할 설문을 찾을 수 없어요.');
     cfg = readConfig_(src.sheetId);
     cfg.title = '(복사) ' + cfg.title;
   } else {
