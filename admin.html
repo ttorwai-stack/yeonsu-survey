@@ -179,6 +179,7 @@
     #svy-tbl .c-act .btn.sm { padding: 7px 11px; font-size: 13px; }
   }
   html.ybon .top-list { display: none; } /* 머리 띠에 앱 이름이 있으면 같은 제목 줄은 뺀다 */
+  @supports (-webkit-touch-callout: none) { input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px !important; } } /* 아이폰: 작은 입력칸에 들어가면 화면이 확대된 채 남는 것 막기 */
   /* 폰(12.19): 볼 것만. 설문별 응답 수와 결과 보기, 응답 링크 복사. 만들기·설정·마감·내려받기는 PC */
   @media (max-width: 700px) {
     header.top { position: static; }
