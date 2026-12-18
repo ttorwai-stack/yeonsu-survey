@@ -3,7 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>설문 결과</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -19,9 +19,9 @@
     --grid: #e1e0d9;
     --axis: #c3c2b7;
     --line: rgba(11,11,11,0.10);
-    --accent: #2a78d6;
-    --accent-ink: #1c5cab;
-    --accent-soft: #e8f1fc;
+    --accent: #1f3a68;
+    --accent-ink: #14213d;
+    --accent-soft: #e8edf6;
     --s1: #2a78d6;
     --s2: #eb6834;
     --l1: #c43c3c; --l2: #ee9a99; --l3: #d4d3cd; --l4: #86b6ef; --l5: #256abf;
@@ -177,6 +177,37 @@
     #svy-tbl .c-st div { display: inline; margin-left: 6px; }
     #svy-tbl .c-act { margin-top: 8px; }
     #svy-tbl .c-act .btn.sm { padding: 7px 11px; font-size: 13px; }
+  }
+  html.ybon .top-list { display: none; } /* 머리 띠에 앱 이름이 있으면 같은 제목 줄은 뺀다 */
+  /* 폰(12.19): 볼 것만. 설문별 응답 수와 결과 보기, 응답 링크 복사. 만들기·설정·마감·내려받기는 PC */
+  @media (max-width: 700px) {
+    header.top { position: static; }
+    [data-png] { display: none !important; }
+    .wrap { padding: 0 14px; }
+    .toolbar { margin: 14px 0 8px; flex-wrap: nowrap; }
+    .toolbar h2 { font-size: 17px; }
+    .toolbar .sub, #new, #new-menu, #qform, #print, #xlsx { display: none !important; }
+    .toolbar .btn { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+    .card { padding-left: 14px; padding-right: 14px; }
+    #svy-tbl tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 13px 0; }
+    #svy-tbl .c-t { grid-column: 1; grid-row: 1; margin: 0; min-width: 0; }
+    #svy-tbl .svy-t { font-size: 15px; word-break: keep-all; }
+    #svy-tbl .c-st { grid-column: 1; grid-row: 2; margin: 0; }
+    #svy-tbl td.num.c-m { grid-column: 2; grid-row: 1 / 3; margin: 0; font-size: 22px; font-weight: 800; white-space: nowrap; text-align: right; }
+    #svy-tbl td.num.c-m::before { content: none; }
+    #svy-tbl td.num.c-m::after { content: '명'; font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 2px; }
+    #svy-tbl td.muted.c-m, #svy-tbl .c-act { display: none; }
+    .top-in { padding: 8px 14px 10px; gap: 4px 8px; }
+    .top .back { flex: 0 0 auto; order: 1; padding: 4px 0; }
+    .top #copy-link { order: 2; margin-left: auto; }
+    .top h1 { order: 3; flex: 1 1 100%; font-size: 15.5px; word-break: keep-all; }
+    .top-in > .muted { order: 4; }
+    .top .tabs, .top #toggle, .top #sched, .top #del, .top a.btn { display: none; }
+    .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .kpi { padding: 10px 12px; min-width: 0; }
+    .kpi .v { font-size: 24px; }
+    .minis { grid-template-columns: minmax(0, 1fr); }
+    .grid2 > *, .minis > * { min-width: 0; }
   }
   @media (max-width: 820px) {
     .grid2 { grid-template-columns: 1fr; }
@@ -477,14 +508,26 @@
   // 응답 링크: GitHub 화면이면 이 관리자의 서버(api)도 링크에 담는다
   function surveyUrl(id) { return APPURL + '?s=' + encodeURIComponent(id) + (MODE === 'http' && apiParam() ? '&' + apiParam() : ''); }
 
+  // 율곡FEVER! 머리 띠: 기본 서버(연수원)에 들어온 담당자에게만. 자기 서버를 연결해 쓰는 다른 기관 화면에는 붙이지 않는다
+  var PHONE = !!(window.matchMedia && matchMedia('(max-width: 700px)').matches);
+  function shell() {
+    if (shell.done || MODE !== 'http' || API_ID !== DEFAULT_API_ID) return;
+    shell.done = true;
+    var s = document.createElement('script');
+    s.src = 'https://ttorwai-stack.github.io/yulgok-fever/common/brand.js?v=3';
+    s.onload = function () { if (window.YBrand) YBrand.show('설문 관리'); };
+    document.head.appendChild(s);
+  }
+
   function loadList() {
     charts.forEach(function (c) { c.destroy(); }); charts = [];
     CUR = null; D = null;
     loading('설문 목록을 불러오는 중');
     Promise.all([api('listSurveys', KEY), APPURL ? APPURL : api('getAppUrl').catch(function () { return ''; })]).then(function (r) {
       SURVEYS = r[0]; APPURL = r[1] || APPURL; ss('svy-admin', KEY);
-      loading(null); renderList();
+      loading(null); shell(); renderList();
       // 목록을 보는 동안 진행 중인 설문(없으면 맨 위 설문) 결과를 미리 받아 둔다 → 누르면 바로 열림
+      if (PHONE) return; // 폰은 누를 때만 받는다
       var pre = SURVEYS.filter(function (s) { return s.status === OPEN; }).slice(0, 2);
       if (!pre.length && SURVEYS[0]) pre = [SURVEYS[0]];
       pre.forEach(function (s) { fetchResults(s.id).catch(function () { /* 누를 때 다시 시도 */ }); });
@@ -515,7 +558,7 @@
 
   function renderList() {
     var nOpen = SURVEYS.filter(function (s) { return s.status === OPEN; }).length;
-    var h = '<header class="top"><div class="wrap top-in"><h1>설문 관리</h1></div></header><div class="wrap">' +
+    var h = '<header class="top top-list"><div class="wrap top-in"><h1>설문 관리</h1></div></header><div class="wrap">' +
       '<div class="toolbar"><div class="grow"><h2>설문 ' + SURVEYS.length + '개</h2><div class="sub">진행 중 ' + nOpen + '개 · 설문마다 결과 시트가 드라이브 「연수 설문」 폴더에 따로 만들어져요</div></div>' +
       '<button class="btn" id="refresh">새로고침</button><button class="btn primary" id="new" aria-expanded="false">새 설문 만들기 ▾</button></div>' +
       '<div class="card new-menu" id="new-menu" hidden><b>어떤 틀로 시작할까요?</b> <span class="muted">만든 뒤 설정에서 섹션·문항을 자유롭게 바꿀 수 있어요. 지난 기수 설문을 이어 쓰려면 목록의 [복사해서 새로]가 편해요.</span><div class="acts" style="margin-top:10px">' +
