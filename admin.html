@@ -180,6 +180,7 @@
   }
   html.ybon .top-list { display: none; } /* 머리 띠에 앱 이름이 있으면 같은 제목 줄은 뺀다 */
   @supports (-webkit-touch-callout: none) { input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px !important; } } /* 아이폰: 작은 입력칸에 들어가면 화면이 확대된 채 남는 것 막기 */
+  @media (max-width: 700px) { html { overflow-x: clip; touch-action: pan-y; } body { overflow-x: clip; overscroll-behavior-x: none; } } /* 폰: 스크롤은 세로 하나만 */
   /* 폰(12.19): 볼 것만. 설문별 응답 수와 결과 보기, 응답 링크 복사. 만들기·설정·마감·내려받기는 PC */
   @media (max-width: 700px) {
     header.top { position: static; }
@@ -520,7 +521,14 @@
     document.head.appendChild(s);
   }
 
+  // 뒤로 가기(아이폰 가장자리 쓸기 등): 설문 결과 화면에서는 목록으로
+  var NAV_SKIP = 0;
+  function navState() { try { return !!(history.state && history.state.svy); } catch (e) { return false; } }
+  function navIn() { if (MODE !== 'http' || navState()) return; try { history.pushState({ svy: 1 }, ''); } catch (e) { /* 무시 */ } }
+  window.addEventListener('popstate', function () { if (NAV_SKIP) { NAV_SKIP = 0; return; } if (CUR) loadList(); });
+
   function loadList() {
+    if (navState()) { NAV_SKIP = 1; try { history.back(); } catch (e) { NAV_SKIP = 0; } }
     charts.forEach(function (c) { c.destroy(); }); charts = [];
     CUR = null; D = null;
     loading('설문 목록을 불러오는 중');
@@ -892,6 +900,7 @@
     var m = D.meta;
     var ro = m.mine === false; // 다른 담당자의 설문: 결과 보기·출력·내려받기만
     if (ro) tab = 'dash';
+    navIn();
     root.innerHTML = '<header class="top"><div class="wrap top-in"><button class="back" id="back">← 설문 목록</button><h1>' + esc(D.config.title) + statusBadge(m.status) + '</h1>' +
       '<nav class="tabs"><button class="tab' + (tab === 'dash' ? ' on' : '') + '" data-tab="dash">결과</button>' + (ro ? '' : '<button class="tab' + (tab === 'cfg' ? ' on' : '') + '" data-tab="cfg">설문 설정</button>') + '</nav>' +
       (ro ? '<span class="muted" style="font-size:13px">담당 ' + esc(m.ownerName || '') + ' · 보기 전용</span>' : '') +
