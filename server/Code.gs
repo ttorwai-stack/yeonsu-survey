@@ -1065,3 +1065,103 @@ function defaultConfig_() {
     ]
   };
 }
+
+/* ───────── 미래인재 주간 설문 자동 생성 (2026.12.22) ─────────
+ * 매주 토요일 아침 트리거(miraeWeeklySurvey)가 미래인재 일정 시트에서 그 주(월~금) 수업을 읽어
+ * 기수마다 '○주차 주간 설문'을 만들고, 다음 주 화요일 18시로 자동 마감을 예약한다.
+ * 같은 제목의 설문이 이미 있으면 다시 만들지 않는다. 연수생 페이지는 listOpenSurveys로 찾아 보여 준다.
+ * 트리거 걸기: 편집기에서 miraeWeeklySetup 한 번 실행.
+ */
+var MIRAE_SCHED_SS = '1NajhrzCTSYrENCHGeoLYlUmYFjn1-CAWlk0fH1PTPew';
+var MIRAE_COURSE = '미래인재 성장과정';
+var MIRAE_SKIP = /^(자치회|입교식|수료식)/;
+
+function miraeWeeklySetup() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'miraeWeeklySurvey') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('miraeWeeklySurvey').timeBased().onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(8).inTimezone('Asia/Seoul').create();
+  return '토요일 8시 트리거를 걸었어요.';
+}
+
+/** base = 'yyyy-MM-dd'(없거나 트리거 이벤트면 오늘). 그 날짜가 속한 주 월~금 수업으로 만든다. */
+function miraeWeeklySurvey(base) {
+  var tz = 'Asia/Seoul', f = function (t) { return Utilities.formatDate(t, tz, 'yyyy-MM-dd'); };
+  var d = typeof base === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(base) ? new Date(base + 'T12:00:00+09:00') : new Date();
+  var mon = new Date(d.getTime() - (+Utilities.formatDate(d, tz, 'u') - 1) * 864e5);
+  var days = [];
+  for (var i = 0; i < 5; i++) days.push(f(new Date(mon.getTime() + i * 864e5)));
+  var closeAt = f(new Date(mon.getTime() + 8 * 864e5)) + ' 18:00';
+  var groups = miraeWeekSlots_(days);
+  var out = [];
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    Object.keys(groups).forEach(function (gen) {
+      var g = groups[gen];
+      var title = '[' + MIRAE_COURSE + ' ' + gen + '] ' + g.week + '주차 주간 설문';
+      var dup = listSurveys_(true).filter(function (m) { return m.title === title; })[0];
+      if (dup) { out.push({ gen: gen, id: dup.id, title: title, existed: true }); return; }
+      var r = createSurveyFromConfig_(miraeWeeklyConfig_(gen, g, title, days));
+      if (closeAt > nowKst_()) updateSurvey_(r.id, { '마감 예정': closeAt });
+      out.push({ gen: gen, id: r.id, title: title, closeAt: closeAt });
+    });
+  } finally { lock.releaseLock(); }
+  Logger.log(JSON.stringify(out));
+  return out;
+}
+
+function miraeMd_(ds) { // 2027-01-04 → 1.4.(월)
+  var t = new Date(ds + 'T12:00:00+09:00');
+  return (+ds.slice(5, 7)) + '.' + (+ds.slice(8, 10)) + '.(' + '일월화수목금토'.charAt(t.getDay()) + ')';
+}
+
+/** 일정 시트 → {기수: {week, slots}} (숫자 기수만, 99기 시험 기수 제외) */
+function miraeWeekSlots_(days) {
+  var v = SpreadsheetApp.openById(MIRAE_SCHED_SS).getSheetByName('일정').getDataRange().getDisplayValues();
+  var h = v[0], ix = function (n) { return h.indexOf(n); };
+  var cG = ix('기수'), cD = ix('일자'), cS = ix('시작'), cJ = ix('과목'), cB = ix('세부강좌명'), cH = ix('휴무'), cK = ix('역량군');
+  var first = {}, by = {};
+  v.slice(1).forEach(function (r) {
+    var gen = String(r[cG]).trim(), ds = String(r[cD]).trim(), s = String(r[cS]).trim(), subj = String(r[cJ]).trim();
+    if (!/^\d+기$/.test(gen) || gen === '99기' || !/^\d{4}-\d{2}-\d{2}$/.test(ds) || !s || !subj) return;
+    if (!first[gen] || ds < first[gen]) first[gen] = ds;
+    if (days.indexOf(ds) < 0 || (cH >= 0 && String(r[cH]).trim())) return;
+    if (MIRAE_SKIP.test(subj) || (cK >= 0 && String(r[cK]).trim() === '운영')) return; // 입교식·자치회 등 평가할 수업이 아닌 것
+    var sub = cB >= 0 ? String(r[cB]).trim() : '';
+    (by[gen] = by[gen] || []).push({ ds: ds, s: s, half: s < '12:00' ? '오전' : '오후', title: sub && sub !== subj ? subj + '-' + sub : subj });
+  });
+  var out = {};
+  Object.keys(by).forEach(function (gen) {
+    var L = by[gen].sort(function (a, b) { return a.ds + a.s < b.ds + b.s ? -1 : 1; }), slots = [], seen = {};
+    L.forEach(function (x) {
+      var k = x.ds + '|' + x.half + '|' + x.title;
+      if (seen[k]) return; seen[k] = 1;
+      slots.push({ id: 's' + (slots.length + 1), date: miraeMd_(x.ds), time: x.half, options: [{ title: x.title, instructor: '' }] });
+    });
+    var fm = new Date(first[gen] + 'T12:00:00+09:00'); fm = new Date(fm.getTime() - (+Utilities.formatDate(fm, 'Asia/Seoul', 'u') - 1) * 864e5);
+    var week = Math.floor((new Date(days[0] + 'T12:00:00+09:00') - fm) / (7 * 864e5)) + 1;
+    if (slots.length) out[gen] = { week: Math.max(1, week), slots: slots };
+  });
+  return out;
+}
+
+function miraeWeeklyConfig_(gen, g, title, days) {
+  return {
+    v: 2, title: title, course: MIRAE_COURSE, cohort: gen,
+    period: miraeMd_(days[0]) + ' ~ ' + miraeMd_(days[4]),
+    intro: '이번 주 수업에 대한 의견을 여쭙습니다. 응답은 무기명으로 처리되며 다음 운영에 반영합니다. (약 1분 소요)',
+    doneMsg: '소중한 의견 감사합니다.',
+    sections: [
+      { id: 'slots', title: '과목 평가', desc: '이번 주 수업을 과목마다 평가해 주세요.', blocks: [{
+        type: 'timetable', id: 'slots', area: '과목평가', labels: ['매우미흡', '미흡', '보통', '우수', '매우우수'],
+        items: [
+          { key: '교과편성', text: '이 교과목은 업무능력 향상이나 역량개발에 도움이 될 것이다.' },
+          { key: '강사', text: '강사는 강의 내용을 이해하기 쉽게 전달하였고, 강의 스킬은 우수하였다.' }
+        ],
+        slots: g.slots, splitHint: '내가 들은 수업을 고르세요'
+      }] },
+      { id: 'open', title: '의견', desc: '구체적으로 적어 주시면 다음 운영에 반영하겠습니다.', blocks: [
+        { type: 'text', id: 'good', short: '좋았던 점', text: '이번 주 수업·운영에서 좋았던 점을 적어 주세요.', required: false },
+        { type: 'text', id: 'improve', short: '개선할 점', text: '이번 주 수업·운영에서 개선할 점이 있다면 적어 주세요.', required: false }
+      ] }
+    ]
+  };
+}
