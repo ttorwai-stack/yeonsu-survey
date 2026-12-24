@@ -4,7 +4,8 @@
 <base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>설문 결과</title>
+<title>설문 관리</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📝%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -516,7 +517,7 @@
     if (shell.done || MODE !== 'http' || API_ID !== DEFAULT_API_ID) return;
     shell.done = true;
     var s = document.createElement('script');
-    s.src = 'https://ttorwai-stack.github.io/yulgok-fever/common/brand.js?v=3';
+    s.src = 'https://ttorwai-stack.github.io/yulgok-fever/common/brand.js?v=5';
     s.onload = function () { if (window.YBrand) YBrand.show('설문 관리'); };
     document.head.appendChild(s);
   }
