@@ -163,7 +163,7 @@ function getAppUrl() {
  * 응답: {"ok": true, "data": ...} 또는 {"ok": false, "error": "메시지"}
  */
 var API_ACTIONS = {
-  listOpenSurveys: listOpenSurveys, getSurvey: getSurvey, submitResponse: submitResponse,
+  listOpenSurveys: listOpenSurveys, listCohortSurveys: listCohortSurveys, getSurvey: getSurvey, submitResponse: submitResponse,
   verifyKey: verifyKey, passLogin: passLogin, listSurveys: listSurveys, createSurvey: createSurvey,
   setSurveyStatus: setSurveyStatus, getResults: getResults, saveConfig: saveConfig, setCloseAt: setCloseAt, deleteSurvey: deleteSurvey
 };
@@ -189,6 +189,15 @@ function doPost(e) {
 function listOpenSurveys() {
   return listSurveys_().filter(function (m) { return m.status === STATUS_OPEN; })
     .map(function (m) { return { id: m.id, title: m.title, course: m.course, cohort: m.cohort }; });
+}
+
+/** (12.24) 연수생 페이지 [설문] 탭: 한 과정·기수의 설문 전부(진행 중 + 마감), 최근 것부터. 응답 내용·시트 주소는 주지 않는다. */
+function listCohortSurveys(course, cohort) {
+  course = String(course || ''); cohort = String(cohort || '');
+  if (!course || !cohort) return [];
+  return listSurveys_().filter(function (m) { return m.course === course && m.cohort === cohort; })
+    .map(function (m) { return { id: m.id, title: m.title, status: m.status, created: m.created, closeAt: m.closeAt }; })
+    .reverse();
 }
 
 function getSurvey(id) {
