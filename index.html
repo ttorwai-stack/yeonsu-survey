@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>연수 설문</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<script>if(/[?&]theme=mirae(&|$)/.test(location.search))document.documentElement.classList.add('th-mirae');</script>
 <style>
   :root {
     color-scheme: light;
@@ -152,6 +153,12 @@
   body:has(.nav) .credit { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   /* 아이폰 사파리: 아래쪽 주소창에 가리지 않도록 더 띄운다 */
   @supports (-webkit-touch-callout: none) { .credit { padding-bottom: calc(76px + env(safe-area-inset-bottom)); } }
+  /* (12.25) 미래인재 연수생 앱 안에서 열 때(?theme=mirae)만 그 앱 톤: 남색 + 금빛. 다른 과정 설문은 그대로 */
+  html.th-mirae { --bg: #f3f4f7; --accent: #14213d; --accent-soft: #e6e9f1; --accent-ink: #14213d; }
+  html.th-mirae .top { background: rgba(243,244,247,.94); }
+  html.th-mirae .bar i { background: #c9a227; }
+  html.th-mirae .step.on { box-shadow: inset 0 -2px 0 #c9a227; }
+  .embed-back { display: block; width: 100%; max-width: 260px; margin: 16px auto 8px; }
 </style>
 </head>
 <body>
@@ -267,6 +274,8 @@
   function lastStep() { return cfg.sections.length - 1; }
   function doneMsg() { return cfg.doneMsg || '소중한 의견 감사합니다.'; }
 
+  /* (12.25) 연수생 페이지 안 창(iframe)으로 열렸는지: 같은 사이트 안에서만 알림 */
+  var EMBED = (function () { try { return window.parent !== window && parent.location.origin === location.origin; } catch (e) { return false; } })();
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
   function draftKey() { return 'svy-draft-' + SID; }
   function saveDraft() { store(draftKey(), JSON.stringify(A)); }
@@ -652,6 +661,7 @@
       store('svy-pending-' + SID, null);
       // 수정 열쇠는 이 기기에만 저장 → 같은 사람만 자기 응답을 고칠 수 있음
       store('svy-done-' + SID, JSON.stringify({ id: res.id, token: res.token, answers: A }));
+      if (EMBED) try { parent.postMessage({ svyDone: SID }, location.origin); } catch (e) { /* 앱 밖이면 무시 */ }
       var wasEdit = !!EDIT; EDIT = null;
       showDone(false, wasEdit);
     }).catch(function (err) {
@@ -672,7 +682,10 @@
     var rec = doneRecord();
     app.innerHTML = '<div class="center"><div class="big-check"></div>' +
       '<h2>' + (again ? '이미 제출하셨어요' : edited ? '수정 완료!' : '제출 완료!') + '</h2><p>' + esc(doneMsg()) + '<br>' + esc([cfg.course, cfg.cohort].filter(Boolean).join(' ')) + ' 연수에 참여해 주셔서 고맙습니다.</p>' +
+      (EMBED ? '<button type="button" class="btn primary embed-back" id="embed-back">연수생 페이지로 돌아가기</button>' : '') +
       (rec ? '<button type="button" class="btn" id="edit-mine" style="max-width:260px">내 응답 수정하기</button><p class="edit-note">수정하면 기존 응답이 새 내용으로 바뀌어요.</p>' : '') + '</div>';
+    var eb = document.getElementById('embed-back');
+    if (eb) eb.onclick = function () { try { parent.postMessage({ svyClose: SID }, location.origin); } catch (e) { /* 무시 */ } };
     var b = document.getElementById('edit-mine');
     if (b) b.onclick = function () {
       var r = doneRecord(); if (!r) return;
