@@ -6,6 +6,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>설문 관리</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📝%3C/text%3E%3C/svg%3E">
+<script>
+/* (12.25) 미래인재 운영 앱 [설문] 탭 안 창으로 열 때(?mirae=15기 또는 창 이름 svy-mirae:…): 미래인재 설문만, 남색·금빛 톤, 링크는 새 탭 */
+(function () { var q = /[?&]mirae=(\d+%EA%B8%B0|\d+기)(&|$)/.test(location.search), n = /^svy-mirae:/.test(window.name);
+  if (q || n) { document.documentElement.classList.add('emb'); var b = document.querySelector('base'); if (b) b.target = '_blank'; } })();
+</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -156,6 +161,21 @@
   .back { border: 0; background: none; cursor: pointer; color: var(--ink-2); font-weight: 600; padding: 6px 8px 6px 0; }
   .back:hover { color: var(--accent-ink); }
   .top h1 .st { margin-left: 8px; vertical-align: 2px; }
+
+  /* (12.25) 미래인재 운영 앱 안 창: 그 앱 톤(남색 머리 + 금빛 밑줄, 연수생 응답 화면 th-mirae와 같은 값) */
+  html.emb { --plane: #f3f4f7; --accent: #14213d; --accent-ink: #14213d; --accent-soft: #e6e9f1; }
+  html.emb header.top { background: #14213d; color: #fff; border-bottom: 2px solid #c9a227; }
+  html.emb header.top .back { color: #e6c784; }
+  html.emb header.top .back:hover { color: #fff; }
+  html.emb header.top .btn { background: transparent; color: #fff; border-color: rgba(255,255,255,.35); }
+  html.emb header.top .btn.primary { background: #c9a227; border-color: #c9a227; color: #14213d; }
+  html.emb .ma { font-size: 12.5px; margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+  html.emb .ma b { color: var(--accent-ink); }
+  html.emb .ma .warn { color: #a15c00; }
+  html.emb .card.ma-bar { margin-top: 16px; }
+  html.emb .ma-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--ink-2); }
+  html.emb .ma-bar input[type=number] { width: 64px; padding: 4px 6px; border: 1px solid var(--axis); border-radius: 6px; }
+  html.emb .ma-bar input[type=text] { width: 260px; padding: 4px 6px; border: 1px solid var(--axis); border-radius: 6px; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 30; display: none; }
 
   /* 폰: 상단은 [← 목록] / 제목 / 탭·버튼 순으로 줄을 나눠 쌓고, 설문 목록 표는 카드로 바꾼다 */
@@ -345,6 +365,16 @@
   function apiParam() { return API_ID === DEFAULT_API_ID ? '' : 'api=' + API_ID; }
   var MODE = (window.google && google.script && google.script.run) ? 'gas'
     : /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'mock' : 'http';
+  // (12.25) 미래인재 운영 앱 안 창. 창 이름에 담아 두면 율곡FEVER! 로그인으로 한 번 돌아와도 그대로 이어진다
+  var EMB = (function () {
+    var q = new URLSearchParams(location.search), o = null;
+    try { if (/^svy-mirae:/.test(window.name)) o = JSON.parse(window.name.slice(10)); } catch (e) { o = null; }
+    if (/^\d+기$/.test(q.get('mirae') || '')) o = { gen: q.get('mirae'), open: q.get('open') || '', which: q.get('which') || '', neu: q.get('new') === '1' };
+    if (!o || !/^\d+기$/.test(o.gen || '')) return null;
+    try { window.name = 'svy-mirae:' + JSON.stringify(o); } catch (e) { /* 무시 */ }
+    return o;
+  })();
+  var AUTO = null, SHOW_ALL = false;
   var ready = new Promise(function (resolve) {
     if (MODE !== 'mock') return resolve();
     var s = document.createElement('script');
@@ -485,7 +515,7 @@
     if (MODE !== 'mock') {
       // 따로 비밀번호 없음: 율곡FEVER!(구글 로그인)에서 권한을 받아 들어온다
       root.innerHTML = '<div class="login"><h2>설문 관리</h2><p class="muted" style="margin:0 0 12px;line-height:1.6">율곡FEVER!에서 구글 계정으로 들어와 주세요.<br>설문 관리 권한은 율곡FEVER!에서 받습니다.</p>' +
-        (msg ? '<div class="err">' + esc(msg) + '</div>' : '') + '<a class="btn primary" style="display:block;text-align:center;padding:11px" target="_top" href="' + HUB_GO + '">율곡FEVER!로 들어가기</a></div>';
+        (msg ? '<div class="err">' + esc(msg) + '</div>' : '') + '<a class="btn primary" style="display:block;text-align:center;padding:11px" target="' + (EMB ? '_self' : '_top') + '" href="' + HUB_GO + '">율곡FEVER!로 들어가기</a></div>';
       return;
     }
     root.innerHTML = '<form class="login" id="lf"><h2>설문 관리 · 관리자</h2><input type="password" id="pw" placeholder="관리자 비밀번호" autocomplete="current-password" autofocus>' +
@@ -514,7 +544,7 @@
   // 율곡FEVER! 머리 띠: 기본 서버(연수원)에 들어온 담당자에게만. 자기 서버를 연결해 쓰는 다른 기관 화면에는 붙이지 않는다
   var PHONE = !!(window.matchMedia && matchMedia('(max-width: 700px)').matches);
   function shell() {
-    if (shell.done || MODE !== 'http' || API_ID !== DEFAULT_API_ID) return;
+    if (shell.done || MODE !== 'http' || API_ID !== DEFAULT_API_ID || EMB) return;
     shell.done = true;
     var s = document.createElement('script');
     s.src = 'https://ttorwai-stack.github.io/yulgok-fever/common/brand.js?v=5';
@@ -533,9 +563,16 @@
     charts.forEach(function (c) { c.destroy(); }); charts = [];
     CUR = null; D = null;
     loading('설문 목록을 불러오는 중');
-    Promise.all([api('listSurveys', KEY), APPURL ? APPURL : api('getAppUrl').catch(function () { return ''; })]).then(function (r) {
-      SURVEYS = r[0]; APPURL = r[1] || APPURL; ss('svy-admin', KEY);
+    Promise.all([api('listSurveys', KEY), APPURL ? APPURL : api('getAppUrl').catch(function () { return ''; }),
+      EMB ? api('miraeAutoList', KEY, EMB.gen).catch(function () { return null; }) : null]).then(function (r) {
+      SURVEYS = r[0]; APPURL = r[1] || APPURL; ss('svy-admin', KEY); AUTO = r[2];
       loading(null); shell(); renderList();
+      if (EMB && (EMB.open || EMB.neu)) { // 미래인재 운영 앱에서 [결과]·[고치기]·[설문 만들기]로 열었을 때 한 번만
+        var go = EMB.open, wh = EMB.which, neu = EMB.neu; EMB.open = ''; EMB.neu = false;
+        try { window.name = 'svy-mirae:' + JSON.stringify({ gen: EMB.gen }); } catch (e) { /* 무시 */ }
+        if (go && SURVEYS.some(function (x) { return x.id === go; })) return openSurvey(go, wh === 'cfg' ? 'cfg' : 'dash');
+        if (neu) { var nb = document.getElementById('new'); if (nb) nb.click(); }
+      }
       // 목록을 보는 동안 진행 중인 설문(없으면 맨 위 설문) 결과를 미리 받아 둔다 → 누르면 바로 열림
       if (PHONE) return; // 폰은 누를 때만 받는다
       var pre = SURVEYS.filter(function (s) { return s.status === OPEN; }).slice(0, 2);
@@ -566,23 +603,51 @@
 
   function statusBadge(st) { return '<span class="st ' + (st === OPEN ? 'open' : 'closed') + '">' + esc(st) + '</span>'; }
 
+  /* (12.25) 미래인재 운영 앱 안: 이 기수 설문 + 아직 연수생에게 안 띄운 미래인재 설문(기수 빈칸)만 */
+  function embMine(x) { return x.course === MIRAE && (x.cohort === EMB.gen || !x.cohort); }
+  function autoOf(id) { return AUTO && AUTO.rows ? AUTO.rows.filter(function (o) { return o.id === id; })[0] : null; }
+  function mdw(t) { var m = /^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(t || ''); if (!m) return t || ''; var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return (+m[2]) + '.' + (+m[3]) + '.(' + '일월화수목금토'.charAt(d.getUTCDay()) + ') ' + m[4]; }
+  function embLine(x) {
+    var a = autoOf(x.id), mine = x.mine !== false, b = function (act, t) { return mine ? '<button class="btn sm" data-act="' + act + '" data-id="' + esc(x.id) + '">' + t + '</button>' : ''; };
+    if (a && (a.state === '초안' || a.state === '보류')) {
+      return '<div class="ma">' + (a.state === '보류' ? '<b>자동 공개 멈춤</b>' : '<b>' + esc(mdw(a.publishAt)) + ' 공개·알림 예정</b><span class="muted">' + (a.manual ? '직접 정한 시각' : '마지막 강의 끝나기 ' + AUTO.before + '분 전') + '</span>') +
+        b('mtime', '공개 시각') + (a.manual && a.state !== '보류' ? b('mauto', '추천 시각(' + esc(mdw(a.rec)) + ')으로') : '') + b('mnow', '지금 공개') + (a.state === '보류' ? b('mresume', '자동 공개 다시') : b('mhold', '자동 공개 멈춤')) +
+        (a.note ? '<span class="warn">' + esc(a.note) + '</span>' : '') + '</div>';
+    }
+    if (a && a.state === '수업 없음') return '<div class="ma"><span class="warn">' + esc(a.note || '이 주 수업이 없어 공개하지 않아요') + '</span></div>';
+    if (x.course === MIRAE && !x.cohort) return '<div class="ma"><span class="muted">아직 연수생에게 안 떠요</span>' + b('mpub', '연수생에게 열기') + '</div>';
+    if (x.course === MIRAE && x.cohort === EMB.gen) return '<div class="ma"><span class="muted">' + (x.status === OPEN ? '연수생 페이지에 떠 있어요' : '연수생 페이지 지난 설문에 보여요') + '</span></div>';
+    return '';
+  }
+  function embBar() {
+    if (!AUTO) return '<div class="card ma-bar">주간 설문 자동 공개를 쓰려면 설문 서버를 새 버전으로 바꿔야 해요.</div>';
+    var ed = AUTO.canEdit;
+    return '<div class="card ma-bar"><b>주간 설문</b><span>일정을 확정하면 주차별 초안이 미리 만들어지고, 그 주 마지막 실제 강의 끝나기</span>' +
+      (ed ? '<input type="number" id="ma-before" min="0" max="600" value="' + AUTO.before + '" aria-label="몇 분 전">' : '<b>' + AUTO.before + '</b>') + '<span>분 전에 연수생에게 공개·알림돼요.</span>' +
+      (ed ? '<button class="btn sm" id="ma-save">기본값 저장</button><button class="btn sm" id="ma-sync" title="일정 시트를 지금 다시 읽어 초안을 만들고 맞춰요">일정 다시 읽기</button>' : '') +
+      (AUTO.top ? '<span style="flex-basis:100%"></span><span>미래인재 설문 담당자(모든 미래인재 설문 고치기·공개)</span><input type="text" id="ma-staff" value="' + esc(AUTO.staff) + '" placeholder="구글 계정, 쉼표로 구분"><button class="btn sm" id="ma-staff-save">저장</button>' : '') +
+      (AUTO.auto ? '' : '<span class="warn" style="flex-basis:100%">자동 공개가 아직 꺼져 있어요(편집기에서 miraeAutoSetup 실행 필요).</span>') + '</div>';
+  }
+
   function renderList() {
-    var nOpen = SURVEYS.filter(function (s) { return s.status === OPEN; }).length;
-    var h = '<header class="top top-list"><div class="wrap top-in"><h1>설문 관리</h1></div></header><div class="wrap">' +
-      '<div class="toolbar"><div class="grow"><h2>설문 ' + SURVEYS.length + '개</h2><div class="sub">진행 중 ' + nOpen + '개 · 설문마다 결과 시트가 드라이브 「연수 설문」 폴더에 따로 만들어져요</div></div>' +
+    var VIS = EMB && !SHOW_ALL ? SURVEYS.filter(embMine) : SURVEYS;
+    var nOpen = VIS.filter(function (s) { return s.status === OPEN && !(EMB && s.course === MIRAE && !s.cohort); }).length;
+    var h = '<header class="top top-list"><div class="wrap top-in"><h1>' + (EMB ? '설문 목록' : '설문 관리') + '</h1>' + (EMB ? '<button class="btn sm" id="emb-all">' + (SHOW_ALL ? '미래인재 ' + esc(EMB.gen) + ' 설문만 보기' : '다른 과정 설문도 보기') + '</button>' : '') + '</div></header><div class="wrap">' +
+      (EMB ? embBar() : '') +
+      '<div class="toolbar"><div class="grow"><h2>설문 ' + VIS.length + '개</h2><div class="sub">진행 중 ' + nOpen + '개 · 설문마다 결과 시트가 드라이브 「연수 설문」 폴더에 따로 만들어져요</div></div>' +
       '<button class="btn" id="refresh">새로고침</button><button class="btn primary" id="new" aria-expanded="false">새 설문 만들기 ▾</button></div>' +
       '<div class="card new-menu" id="new-menu" hidden><b>어떤 틀로 시작할까요?</b> <span class="muted">만든 뒤 설정에서 섹션·문항을 자유롭게 바꿀 수 있어요. 지난 기수 설문을 이어 쓰려면 목록의 [복사해서 새로]가 편해요.</span><div class="acts" style="margin-top:10px">' +
       '<button class="btn" data-tpl="post">사후설문 기본형</button><button class="btn" data-tpl="pre">사전설문 기본형</button><button class="btn" data-tpl="blank">빈 설문</button><button class="btn" id="paste-open">설정 붙여넣기</button></div>' +
       '<div id="paste-panel" hidden style="margin-top:12px"><div class="muted" style="margin-bottom:6px">받은 설정 텍스트(<code>{</code> 로 시작)를 아래에 붙여넣으세요. 다른 설문의 [설정 복사]로 만든 텍스트도 돼요.</div>' +
       '<textarea id="paste-cfg" rows="6" spellcheck="false" aria-label="설문 설정 붙여넣기" placeholder="여기에 붙여넣기" style="width:100%;padding:8px 10px;border:1px solid var(--axis);border-radius:8px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace"></textarea>' +
       '<div class="acts" style="margin-top:8px"><button class="btn primary" id="paste-go">이 설정으로 만들기</button></div></div></div>';
-    if (!SURVEYS.length) {
+    if (!VIS.length) {
       h += '<div class="card empty">아직 만든 설문이 없어요.<br>[새 설문 만들기]를 누르거나, 다음 기수부터는 이전 설문을 [복사]해서 쓰면 돼요.</div>';
     } else {
       h += '<div class="card"><div class="tbl-wrap"><table id="svy-tbl"><thead><tr><th>설문</th><th>상태</th><th class="num">응답</th><th>만든 날짜</th><th>마지막 응답</th><th>작업</th></tr></thead><tbody>' +
-        SURVEYS.map(function (s) {
-          return '<tr><td class="c-t"><button class="svy-t" data-act="dash" data-id="' + esc(s.id) + '">' + esc(s.title) + '</button><div class="muted" style="font-size:12.5px">' + esc([s.course, s.cohort, (s.top || !s.mine) && s.ownerName ? '담당 ' + s.ownerName : ''].filter(Boolean).join(' · ')) + '</div></td>' +
-            '<td class="c-st">' + statusBadge(s.status) + (s.status === OPEN && s.closeAt ? '<div class="muted" style="font-size:12px;white-space:nowrap">' + esc(s.closeAt) + ' 마감 예정</div>' : '') + '</td><td class="num c-m" data-l="응답">' + s.count + '</td><td class="muted c-m" data-l="만든 날짜">' + esc(fmtWhen(s.created)) + '</td><td class="muted c-m" data-l="마지막 응답">' + esc(fmtWhen(s.last) || '–') + '</td>' +
+        VIS.map(function (s) {
+          return '<tr><td class="c-t"><button class="svy-t" data-act="dash" data-id="' + esc(s.id) + '">' + esc(s.title) + '</button><div class="muted" style="font-size:12.5px">' + esc([s.course, s.cohort, (s.top || !s.mine) && s.ownerName ? '담당 ' + s.ownerName : ''].filter(Boolean).join(' · ')) + '</div>' + (EMB ? embLine(s) : '') + '</td>' +
+            '<td class="c-st">' + (EMB && s.course === MIRAE && !s.cohort && s.status === OPEN ? '<span class="st closed">공개 전</span>' : statusBadge(s.status)) + (s.status === OPEN && s.closeAt ? '<div class="muted" style="font-size:12px;white-space:nowrap">' + esc(s.closeAt) + ' 마감 예정</div>' : '') + '</td><td class="num c-m" data-l="응답">' + s.count + '</td><td class="muted c-m" data-l="만든 날짜">' + esc(fmtWhen(s.created)) + '</td><td class="muted c-m" data-l="마지막 응답">' + esc(fmtWhen(s.last) || '–') + '</td>' +
             '<td class="c-act"><div class="acts">' +
             '<button class="btn sm" data-act="dash" data-id="' + esc(s.id) + '">결과</button>' +
             (s.mine === false ? '' : '<button class="btn sm" data-act="cfg" data-id="' + esc(s.id) + '">설정</button>') +
@@ -610,8 +675,10 @@
         else if (act === 'toggle') toggleStatus(id, b);
         else if (act === 'sched') scheduleClose(id);
         else if (act === 'del') deleteSurveyUi(id, b);
+        else if (/^m(pub|time|auto|now|hold|resume)$/.test(act)) embAct(act, id, b);
       };
     });
+    if (EMB) embBind();
   }
 
   // 미래인재 연수생 페이지는 과정·기수가 이 글자와 똑같은 설문만 [설문] 탭에 띄우고 폰 알림을 보낸다 (연수원 서버에서만)
@@ -639,8 +706,8 @@
       }).catch(function (e) { toast(errMsg(e)); loadList(); });
       return;
     }
-    api('createSurvey', KEY, srcId, tpl || null).then(function (r) {
-      toast(srcId ? '복사했어요. 제목·기수·시간표를 고쳐 주세요.' : '새 설문을 만들었어요. 내용을 채워 주세요.');
+    api('createSurvey', KEY, srcId, tpl || null).then(function (r) { return EMB ? embAdopt(r.id) : r; }).then(function (r) {
+      toast(EMB ? '만들었어요. 아직 연수생에게는 안 떠요. 다 고친 뒤 목록에서 [연수생에게 열기]를 누르세요.' : srcId ? '복사했어요. 제목·기수·시간표를 고쳐 주세요.' : '새 설문을 만들었어요. 내용을 채워 주세요.');
       openSurvey(r.id, 'cfg');
     }).catch(function (e) { btn.disabled = false; toast(errMsg(e)); renderList(); });
   }
@@ -659,6 +726,7 @@
     var cfg;
     try { cfg = parseConfigText(document.getElementById('paste-cfg').value); } catch (e) { return toast(errMsg(e)); }
     var held = linkedGen(cfg); if (held) cfg.cohort = ''; // 확인하기 전에 연수생에게 뜨지 않게
+    if (EMB) { cfg.course = MIRAE; cfg.cohort = ''; held = EMB.gen; }
     btn.disabled = true; btn.textContent = '만드는 중…';
     var made = null;
     api('createSurvey', KEY, null, 'blank').then(function (r) {
@@ -688,7 +756,8 @@
     pickCloseAt(s.closeAt || '', function (v) { saveCloseAt(s, id, v); });
   }
   // 예약 마감 시각 고르기: 연도 / 월 / 일 / 시 : 분 을 각각 드롭다운으로 (폰에서는 손가락으로 돌리는 선택 화면이 떠요)
-  function pickCloseAt(cur, done) {
+  function pickCloseAt(cur, done, opt0) {
+    opt0 = opt0 || {};
     var p2 = function (x) { return ('0' + x).slice(-2); };
     var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(cur);
     var base = new Date(Date.now() + 9 * 3600e3); // 한국 시간 기준 날짜
@@ -701,8 +770,8 @@
     var range = function (a, b) { var r = []; for (var i = a; i <= b; i++) r.push(i); return r; };
     var bg = document.createElement('div');
     bg.className = 'dlg-bg';
-    bg.innerHTML = '<div class="dlg" role="dialog" aria-modal="true" aria-label="예약 마감">' +
-      '<h3>예약 마감</h3><div class="muted">정한 시각(한국 시간)이 되면 자동으로 마감돼요.</div>' +
+    bg.innerHTML = '<div class="dlg" role="dialog" aria-modal="true" aria-label="' + esc(opt0.title || '예약 마감') + '">' +
+      '<h3>' + esc(opt0.title || '예약 마감') + '</h3><div class="muted">' + esc(opt0.desc || '정한 시각(한국 시간)이 되면 자동으로 마감돼요.') + '</div>' +
       '<div class="dt-row">' +
       '<label class="yr">연도<select id="dt-y">' + opt(range(Math.min(y0, init[0]), y0 + 1), init[0]) + '</select></label>' +
       '<label>월<select id="dt-mo">' + opt(range(1, 12), init[1]) + '</select></label>' +
@@ -710,7 +779,7 @@
       '<label>시<select id="dt-h">' + opt(range(0, 23), init[3], p2) + '</select></label><span class="dt-sep">:</span>' +
       '<label>분<select id="dt-mi">' + opt(mins, init[4], p2) + '</select></label></div>' +
       '<div class="dt-quick"><button class="btn sm" data-q="today">오늘 18:00</button><button class="btn sm" data-q="tonight">오늘 23:59</button><button class="btn sm" data-q="tomorrow">내일 18:00</button><button class="btn sm" data-q="week">1주 뒤 18:00</button></div>' +
-      '<div class="dlg-act">' + (cur ? '<button class="btn danger left" id="dt-clear">예약 해제</button>' : '') +
+      '<div class="dlg-act">' + (cur && !opt0.noClear ? '<button class="btn danger left" id="dt-clear">예약 해제</button>' : '') +
       '<button class="btn" id="dt-cancel">취소</button><button class="btn primary" id="dt-ok">저장</button></div></div>';
     document.body.appendChild(bg);
     var $ = function (i) { return document.getElementById(i); };
@@ -759,6 +828,39 @@
   }
 
   // 마감된 설문 삭제: 확인만 누르면 지워진다(응답이 있어도). 결과 시트는 서버가 드라이브 휴지통으로 옮긴다.
+  /* (12.25) 미래인재 운영 앱 안: 주간 설문 공개 시각·연수생에게 열기 */
+  function embAct(act, id, btn) {
+    var x = SURVEYS.filter(function (v) { return v.id === id; })[0], a = autoOf(id);
+    var run = function (p, msg) { btn.disabled = true; return p.then(function () { toast(msg); loadList(); }).catch(function (e) { btn.disabled = false; toast(errMsg(e)); }); };
+    if (act === 'mpub') {
+      if (!confirm('미래인재 ' + EMB.gen + ' 연수생 페이지 [설문] 탭에 바로 뜨고 폰 알림도 나가요.\n연수생에게 열까요?')) return;
+      return run(api('getSurvey', id).then(function (r) { var c = r.config; c.course = MIRAE; c.cohort = EMB.gen; return api('saveConfig', KEY, id, c); })
+        .then(function () { return x && x.status !== OPEN ? api('setSurveyStatus', KEY, id, OPEN) : null; }), '연수생에게 열었어요. 몇 분 안에 폰 알림이 나가요.');
+    }
+    if (act === 'mtime') return pickCloseAt(a && a.publishAt || '', function (v) { if (v) run(api('miraeAutoSet', KEY, id, 'time', v), mdw(v) + '에 공개·알림돼요.'); }, { title: '공개 시각', desc: '정한 시각(한국 시간)이 되면 연수생 페이지에 뜨고 폰 알림이 나가요.', noClear: true });
+    if (act === 'mnow') { if (!confirm('지금 바로 연수생에게 공개하고 폰 알림을 보낼까요?')) return; return run(api('miraeAutoSet', KEY, id, 'now'), '공개했어요. 몇 분 안에 폰 알림이 나가요.'); }
+    if (act === 'mauto') return run(api('miraeAutoSet', KEY, id, 'auto'), '추천 시각으로 돌렸어요.');
+    if (act === 'mhold') return run(api('miraeAutoSet', KEY, id, 'hold'), '자동 공개를 멈췄어요. 직접 [지금 공개]하거나 다시 켤 수 있어요.');
+    if (act === 'mresume') return run(api('miraeAutoSet', KEY, id, 'resume'), '자동 공개를 다시 켰어요.');
+  }
+  function embBind() {
+    var g = function (i) { return document.getElementById(i); };
+    if (g('emb-all')) g('emb-all').onclick = function () { SHOW_ALL = !SHOW_ALL; renderList(); };
+    if (g('ma-save')) g('ma-save').onclick = function () { var b = this; b.disabled = true; api('miraeAutoConf', KEY, { before: g('ma-before').value }).then(function () { toast('기본값을 바꿨어요. 직접 정하지 않은 초안도 새 기본값으로 맞췄어요.'); loadList(); }).catch(function (e) { b.disabled = false; toast(errMsg(e)); }); };
+    if (g('ma-sync')) g('ma-sync').onclick = function () { var b = this; b.disabled = true; b.textContent = '읽는 중…'; api('miraeAutoSync', KEY).then(function () { toast('일정을 다시 읽어 맞췄어요.'); loadList(); }).catch(function (e) { b.disabled = false; b.textContent = '일정 다시 읽기'; toast(errMsg(e)); }); };
+    if (g('ma-staff-save')) g('ma-staff-save').onclick = function () { var b = this; b.disabled = true; api('miraeAutoConf', KEY, { staff: g('ma-staff').value }).then(function () { toast('담당자를 저장했어요.'); loadList(); }).catch(function (e) { b.disabled = false; toast(errMsg(e)); }); };
+  }
+  // 미래인재 운영 앱 안에서 새로 만든 설문: 과정은 채우고 기수는 비워 둔다(다 만든 뒤 [연수생에게 열기]) + 제목 앞 [미래인재 성장과정 N기]
+  function embAdopt(id) {
+    return api('getSurvey', id).then(function (r) {
+      var c = r.config, pre = '[' + MIRAE + ' ' + EMB.gen + '] ';
+      c.course = MIRAE; c.cohort = '';
+      c.title = String(c.title || '').replace(/^\(복사\)\s*/, '').replace(/^\[[^\]]*\]\s*/, '');
+      c.title = pre + (c.title || '새 설문');
+      return api('saveConfig', KEY, id, c);
+    }).then(function () { return { id: id }; });
+  }
+
   function deleteSurveyUi(id, btn) {
     var s = SURVEYS.filter(function (x) { return x.id === id; })[0]; if (!s) return;
     var note = '\n\n목록에서 사라지고, 결과 시트는 드라이브 휴지통으로 옮겨져요.\n(휴지통에서 30일 안에는 복구할 수 있어요)';
@@ -1812,6 +1914,12 @@
       drawConfig();
     }).catch(function (e) { btn.disabled = false; btn.textContent = '저장'; toast(errMsg(e)); });
   }
+
+  if (EMB && window.parent !== window) document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.dlg-bg')) return;
+    if (CUR) return; // 설문 안(설정 고치는 중일 수 있음)에서는 닫지 않음
+    try { window.parent.postMessage({ svy: 'close' }, location.origin); } catch (x) { /* 무시 */ }
+  });
 
   /* ───── 시작 ───── */
   KEY = ss('svy-admin') || '';

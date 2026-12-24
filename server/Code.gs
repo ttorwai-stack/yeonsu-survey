@@ -165,7 +165,8 @@ function getAppUrl() {
 var API_ACTIONS = {
   listOpenSurveys: listOpenSurveys, listCohortSurveys: listCohortSurveys, getSurvey: getSurvey, submitResponse: submitResponse,
   verifyKey: verifyKey, passLogin: passLogin, listSurveys: listSurveys, createSurvey: createSurvey,
-  setSurveyStatus: setSurveyStatus, getResults: getResults, saveConfig: saveConfig, setCloseAt: setCloseAt, deleteSurvey: deleteSurvey
+  setSurveyStatus: setSurveyStatus, getResults: getResults, saveConfig: saveConfig, setCloseAt: setCloseAt, deleteSurvey: deleteSurvey,
+  miraeAutoList: miraeAutoList, miraeAutoSet: miraeAutoSet, miraeAutoConf: miraeAutoConf, miraeAutoSync: miraeAutoSync
 };
 
 function doPost(e) {
@@ -510,6 +511,9 @@ function appendToTable_(t, headers, objs) {
 
 function saveConfig(key, id, cfg) {
   requireOwn_(key, id);
+  return saveConfig_(id, cfg);
+}
+function saveConfig_(id, cfg) {
   var err = validateConfig_(cfg);
   if (err) throw new Error(err);
   var m = findSurvey_(id);
@@ -637,7 +641,9 @@ function sess_(key) {
 function checkKey_(key) { return !!sess_(key); }
 function isTop_(me) { return !!(me && me.top); }
 /** 관리: 모든 설문 / 담당: 자기가 만든 설문만 (담당자 칸이 빈 옛 설문은 관리만) */
-function canTouch_(me, m) { return isTop_(me) || (!!m.ownerEmail && m.ownerEmail === me.email); }
+function canTouch_(me, m) { return isTop_(me) || (!!m.ownerEmail && m.ownerEmail === me.email) || miraeStaffOf_(me, m); }
+/** (12.25) 미래인재 성장과정 설문은 '미래인재 설문 담당자'(스크립트 속성 MIRAE_STAFF, 관리가 정함)도 누가 만들었든 고칠 수 있다 */
+function miraeStaffOf_(me, m) { return !!(me && m && m.course === MIRAE_COURSE && miraeStaff_().indexOf(String(me.email || '').toLowerCase()) >= 0); }
 function requireOwn_(key, id) {
   var me = requireKey_(key), m = findSurvey_(id);
   if (!m || !canTouch_(me, m)) throw new Error('다른 담당자의 설문은 결과 보기·출력·내려받기만 할 수 있어요.');
@@ -647,7 +653,7 @@ function requireOwn_(key, id) {
 function viewMeta_(me, m) {
   var o = JSON.parse(JSON.stringify(m));
   o.mine = canTouch_(me, m); o.top = isTop_(me); o.canDel = o.mine;
-  o.ownerName = m.ownerName || (m.ownerEmail ? m.ownerEmail.split('@')[0] : '비버킹');
+  o.ownerName = m.ownerName || (m.ownerEmail ? m.ownerEmail.split('@')[0] : '김진웅');
   if (!o.top) { o.sheetUrl = ''; o.sheetId = ''; }
   delete o.ownerEmail;
   return o;
@@ -1093,6 +1099,7 @@ function miraeWeeklySetup() {
 
 /** base = 'yyyy-MM-dd'(없거나 트리거 이벤트면 오늘). 그 날짜가 속한 주 월~금 수업으로 만든다. */
 function miraeWeeklySurvey(base) {
+  if (PropertiesService.getScriptProperties().getProperty('MIRAE_AUTO') === '1' && typeof base !== 'string') return []; // (12.25) 자동 초안·예약 공개로 바뀜
   var tz = 'Asia/Seoul', f = function (t) { return Utilities.formatDate(t, tz, 'yyyy-MM-dd'); };
   var d = typeof base === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(base) ? new Date(base + 'T12:00:00+09:00') : new Date();
   var mon = new Date(d.getTime() - (+Utilities.formatDate(d, tz, 'u') - 1) * 864e5);
@@ -1123,10 +1130,12 @@ function miraeMd_(ds) { // 2027-01-04 → 1.4.(월)
 }
 
 /** 일정 시트 → {기수: {week, slots}} (숫자 기수만, 99기 시험 기수 제외) */
+var MIRAE_SCHED_V_ = null; // 한 번 실행하는 동안 일정 시트는 한 번만 읽는다
+function miraeSchedValues_() { return MIRAE_SCHED_V_ || (MIRAE_SCHED_V_ = SpreadsheetApp.openById(MIRAE_SCHED_SS).getSheetByName('일정').getDataRange().getDisplayValues()); }
 function miraeWeekSlots_(days) {
-  var v = SpreadsheetApp.openById(MIRAE_SCHED_SS).getSheetByName('일정').getDataRange().getDisplayValues();
+  var v = miraeSchedValues_();
   var h = v[0], ix = function (n) { return h.indexOf(n); };
-  var cG = ix('기수'), cD = ix('일자'), cS = ix('시작'), cJ = ix('과목'), cB = ix('세부강좌명'), cH = ix('휴무'), cK = ix('역량군');
+  var cG = ix('기수'), cD = ix('일자'), cS = ix('시작'), cJ = ix('과목'), cB = ix('세부강좌명'), cH = ix('휴무'), cK = ix('역량군'), cE = ix('종료');
   var first = {}, by = {};
   v.slice(1).forEach(function (r) {
     var gen = String(r[cG]).trim(), ds = String(r[cD]).trim(), s = String(r[cS]).trim(), subj = String(r[cJ]).trim();
@@ -1135,19 +1144,21 @@ function miraeWeekSlots_(days) {
     if (days.indexOf(ds) < 0 || (cH >= 0 && String(r[cH]).trim())) return;
     if (MIRAE_SKIP.test(subj) || (cK >= 0 && String(r[cK]).trim() === '운영')) return; // 입교식·자치회 등 평가할 수업이 아닌 것
     var sub = cB >= 0 ? String(r[cB]).trim() : '';
-    (by[gen] = by[gen] || []).push({ ds: ds, s: s, half: s < '12:00' ? '오전' : '오후', title: sub && sub !== subj ? subj + '-' + sub : subj });
+    var e = cE >= 0 ? String(r[cE]).trim() : '';
+    (by[gen] = by[gen] || []).push({ ds: ds, s: s, e: /^\d{2}:\d{2}$/.test(e) ? e : '', half: s < '12:00' ? '오전' : '오후', title: sub && sub !== subj ? subj + '-' + sub : subj });
   });
   var out = {};
   Object.keys(by).forEach(function (gen) {
-    var L = by[gen].sort(function (a, b) { return a.ds + a.s < b.ds + b.s ? -1 : 1; }), slots = [], seen = {};
+    var L = by[gen].sort(function (a, b) { return a.ds + a.s < b.ds + b.s ? -1 : 1; }), slots = [], seen = {}, lastEnd = '';
     L.forEach(function (x) {
+      var end = x.ds + ' ' + (x.e || x.s); if (end > lastEnd) lastEnd = end;
       var k = x.ds + '|' + x.half + '|' + x.title;
       if (seen[k]) return; seen[k] = 1;
       slots.push({ id: 's' + (slots.length + 1), date: miraeMd_(x.ds), time: x.half, options: [{ title: x.title, instructor: '' }] });
     });
     var fm = new Date(first[gen] + 'T12:00:00+09:00'); fm = new Date(fm.getTime() - (+Utilities.formatDate(fm, 'Asia/Seoul', 'u') - 1) * 864e5);
     var week = Math.floor((new Date(days[0] + 'T12:00:00+09:00') - fm) / (7 * 864e5)) + 1;
-    if (slots.length) out[gen] = { week: Math.max(1, week), slots: slots };
+    if (slots.length) out[gen] = { week: Math.max(1, week), slots: slots, lastEnd: lastEnd };
   });
   return out;
 }
@@ -1173,4 +1184,214 @@ function miraeWeeklyConfig_(gen, g, title, days) {
       ] }
     ]
   };
+}
+
+/* ───────── 미래인재 주간 설문: 미리 초안 → 정한 시각에 공개 (2026.12.25) ─────────
+ * - 일정 앱에서 그 달을 확정하면(저장시점 이름 '[월확정] 15기 2027-03') 그 달 주차별 주간 설문 초안을 만든다.
+ *   확정을 안 했어도 그 주 월요일이 되면 만든다(설문이 빠지지 않게).
+ * - 초안은 기수 칸을 비워 두어 연수생 페이지에 안 뜬다. 공개 시각 추천값 = 그 주 마지막 실제 강의(자치회·입교식·수료식·운영 제외)
+ *   끝나기 N분 전(기본 20, 관리 화면에서 바꿈). 설문마다 시각을 직접 정할 수 있다.
+ * - 공개 시각이 되면 기수를 채우고 진행 중으로 → 연수생 페이지 [설문]에 뜨고 연수생 서버가 폰 알림을 보낸다.
+ *   마감 예약이 없으면 다음 주 화요일 18:00.
+ * - 일정이 바뀌면: 아무도 안 고친 초안은 새 일정으로 다시 만들고, 고친 초안은 그대로 두고 '일정이 바뀜' 알림만 단다.
+ *   직접 정한 공개 시각은 바꾸지 않는다.
+ * 켜기: 편집기에서 miraeAutoSetup 한 번 실행(토요일 트리거를 지우고 5분마다 miraeAutoTick).
+ */
+var MIRAE_AUTO_TAB = '미래인재자동';
+var MIRAE_AUTO_HEAD = ['기수', '주차', '월요일', '설문ID', '상태', '공개 시각', '시각 직접', '추천 시각', '설정 지문', '일정 지문', '알림', '갱신'];
+var MA_DRAFT = '초안', MA_PUB = '공개됨', MA_HOLD = '보류', MA_GONE = '수업 없음';
+
+function miraeAutoSetup() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    var h = t.getHandlerFunction(); if (h === 'miraeWeeklySurvey' || h === 'miraeAutoTick') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('miraeAutoTick').timeBased().everyMinutes(5).create();
+  PropertiesService.getScriptProperties().setProperty('MIRAE_AUTO', '1');
+  if (!PropertiesService.getScriptProperties().getProperty('MIRAE_STAFF')) PropertiesService.getScriptProperties().setProperty('MIRAE_STAFF', 'fortunemoo@gmail.com');
+  miraeAutoSync_(true);
+  return '5분마다 miraeAutoTick 트리거를 걸고 토요일 트리거를 지웠어요.';
+}
+
+function miraeStaff_() {
+  return String(PropertiesService.getScriptProperties().getProperty('MIRAE_STAFF') || '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
+}
+function miraeBefore_() { var n = parseInt(PropertiesService.getScriptProperties().getProperty('MIRAE_BEFORE'), 10); return isFinite(n) && n >= 0 ? n : 20; }
+
+function maSheet_() {
+  var ss = registry_().getParent(), sh = ss.getSheetByName(MIRAE_AUTO_TAB);
+  if (!sh) { sh = ss.insertSheet(MIRAE_AUTO_TAB); sh.getRange(1, 1, 1, MIRAE_AUTO_HEAD.length).setValues([MIRAE_AUTO_HEAD]).setFontWeight('bold'); sh.setFrozenRows(1); sh.getRange('A:L').setNumberFormat('@'); }
+  return sh;
+}
+function maRead_() {
+  var sh = maSheet_(), n = sh.getLastRow() - 1;
+  var v = n > 0 ? sh.getRange(2, 1, n, MIRAE_AUTO_HEAD.length).getDisplayValues() : [];
+  return v.map(function (r, i) {
+    return { row: i + 2, gen: r[0], week: +r[1] || 0, monday: r[2], id: r[3], state: r[4], publishAt: r[5], manual: r[6] === 'Y', rec: r[7], cfgHash: r[8], schHash: r[9], note: r[10] };
+  }).filter(function (o) { return o.id; });
+}
+function maWrite_(o) {
+  var sh = maSheet_(), row = o.row || sh.getLastRow() + 1;
+  var vals = [o.gen, String(o.week || ''), o.monday, o.id, o.state, o.publishAt || '', o.manual ? 'Y' : '', o.rec || '', o.cfgHash || '', o.schHash || '', o.note || '', nowKst_()];
+  sh.getRange(row, 1, 1, vals.length).setNumberFormat('@').setValues([vals]);
+  o.row = row;
+}
+function maHash_(x) {
+  var b = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(x), Utilities.Charset.UTF_8);
+  return b.map(function (c) { return ('0' + (c & 255).toString(16)).slice(-2); }).join('').slice(0, 16);
+}
+/** 설정 지문: 기수 칸은 빼고(초안·공개 때 바뀌므로) 나머지 전부 */
+function maCfgHash_(cfg) { var c = JSON.parse(JSON.stringify(normalizeConfig_(cfg))); c.cohort = ''; return maHash_(c); }
+function maShift_(when, min) { // 'yyyy-MM-dd HH:mm' − min분
+  var t = new Date(when.replace(' ', 'T') + ':00+09:00').getTime() - min * 60000;
+  return Utilities.formatDate(new Date(t), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
+}
+function maDays_(monday) {
+  var out = [], t = new Date(monday + 'T12:00:00+09:00').getTime();
+  for (var i = 0; i < 5; i++) out.push(Utilities.formatDate(new Date(t + i * 864e5), 'Asia/Seoul', 'yyyy-MM-dd'));
+  return out;
+}
+function maMonday_(ds) { var t = new Date(ds + 'T12:00:00+09:00'); return Utilities.formatDate(new Date(t.getTime() - (+Utilities.formatDate(t, 'Asia/Seoul', 'u') - 1) * 864e5), 'Asia/Seoul', 'yyyy-MM-dd'); }
+
+/** 일정 시트: 확정한 달(기수|yyyy-MM)과 기수별 수업 있는 주 월요일 목록 */
+function maScan_() {
+  var ss = SpreadsheetApp.openById(MIRAE_SCHED_SS), conf = {};
+  var snap = ss.getSheetByName('저장시점');
+  if (snap && snap.getLastRow() > 1) snap.getRange(2, 5, snap.getLastRow() - 1, 1).getDisplayValues().forEach(function (r) {
+    var m = String(r[0]).match(/^\[월확정\]\s*(\d+기)\s+(\d{4}-\d{2})/); if (m) conf[m[1] + '|' + m[2]] = 1;
+  });
+  MIRAE_SCHED_V_ = null;
+  var v = miraeSchedValues_(), h = v[0];
+  var cG = h.indexOf('기수'), cD = h.indexOf('일자'), weeks = {};
+  v.slice(1).forEach(function (r) {
+    var gen = String(r[cG]).trim(), ds = String(r[cD]).trim();
+    if (!/^\d+기$/.test(gen) || gen === '99기' || !/^\d{4}-\d{2}-\d{2}$/.test(ds)) return;
+    (weeks[gen] = weeks[gen] || {})[maMonday_(ds)] = 1;
+  });
+  return { conf: conf, weeks: weeks };
+}
+
+/** 초안 만들기·일정 바뀐 초안 맞추기. 일정 시트를 읽으므로 한 시간에 한 번만(force면 바로). */
+function miraeAutoSync_(force) {
+  var P = PropertiesService.getScriptProperties();
+  if (!force && Date.now() - (+P.getProperty('MIRAE_SYNC_AT') || 0) < 3600e3) return;
+  P.setProperty('MIRAE_SYNC_AT', String(Date.now()));
+  var now = nowKst_(), today = now.slice(0, 10), thisMon = maMonday_(today), before = miraeBefore_();
+  var sc = maScan_(), rows = maRead_(), byKey = {};
+  rows.forEach(function (o) { byKey[o.gen + '|' + o.monday] = o; });
+  var mons = {};
+  Object.keys(sc.weeks).forEach(function (g) { Object.keys(sc.weeks[g]).forEach(function (m) { if (m >= thisMon) mons[m] = 1; }); });
+  rows.forEach(function (o) { if (o.state === MA_DRAFT && o.monday >= thisMon) mons[o.monday] = 1; });
+  Object.keys(mons).sort().forEach(function (mon) {
+    var days = maDays_(mon), groups = miraeWeekSlots_(days);
+    Object.keys(sc.weeks).forEach(function (gen) {
+      var g = groups[gen], k = gen + '|' + mon, o = byKey[k];
+      if (o && o.state !== MA_DRAFT && o.state !== MA_GONE) return; // 공개됨·보류는 손대지 않음
+      if (!g) { // 그 주 수업이 없어짐
+        if (o && o.state === MA_DRAFT) { o.state = MA_GONE; o.note = '일정에서 이 주 수업이 빠져 공개하지 않아요'; maWrite_(o); }
+        return;
+      }
+      if (g.lastEnd <= now) return; // 이미 끝난 주
+      var rec = maShift_(g.lastEnd, before), sch = maHash_(g.slots);
+      var title = '[' + MIRAE_COURSE + ' ' + gen + '] ' + g.week + '주차 주간 설문';
+      var cfg = miraeWeeklyConfig_(gen, g, title, days); cfg.cohort = '';
+      if (!o) {
+        if (!(sc.conf[gen + '|' + g.lastEnd.slice(0, 7)] || mon <= today)) return; // 확정 안 한 달은 그 주 월요일에
+        var dup = listSurveys_(true).filter(function (m) { return m.title === title; })[0];
+        if (dup) return; // 예전 방식으로 이미 만든 설문
+        var r = createSurveyFromConfig_(cfg, { email: '', name: '자동(일정)', top: false });
+        o = { gen: gen, week: g.week, monday: mon, id: r.id, state: MA_DRAFT, publishAt: rec, manual: false, rec: rec, cfgHash: maCfgHash_(cfg), schHash: sch, note: '' };
+        maWrite_(o); byKey[k] = o; return;
+      }
+      var m = findSurvey_(o.id);
+      if (!m) { o.state = MA_GONE; o.note = '설문이 지워졌어요'; maWrite_(o); return; }
+      var cur = readConfig_(m.sheetId), touched = maCfgHash_(cur) !== o.cfgHash, ch = false;
+      if (String(cur.cohort || '').trim()) { o.state = MA_PUB; o.note = '직접 공개함'; maWrite_(o); return; }
+      if (o.state === MA_GONE) { o.state = MA_DRAFT; o.note = ''; ch = true; }
+      if (sch !== o.schHash) {
+        if (!touched) { saveConfig_(o.id, cfg); o.cfgHash = maCfgHash_(cfg); o.week = g.week; o.note = ''; }
+        else o.note = '일정이 바뀌었어요. 직접 고친 설문이라 내용은 그대로 두었어요';
+        o.schHash = sch; ch = true;
+      }
+      if (rec !== o.rec) { o.rec = rec; if (!o.manual) o.publishAt = rec; ch = true; }
+      if (ch) maWrite_(o);
+    });
+  });
+}
+
+/** 공개 시각이 된 초안을 연다(기수 채우기 + 진행 중) */
+function maPublish_(o) {
+  var m = findSurvey_(o.id);
+  if (!m) { o.state = MA_GONE; o.note = '설문이 지워졌어요'; maWrite_(o); return; }
+  var cfg = readConfig_(m.sheetId); cfg.cohort = o.gen;
+  saveConfig_(o.id, cfg);
+  var f = { '상태': STATUS_OPEN };
+  var close = maShift_(maDays_(o.monday)[1] + ' 18:00', -7 * 24 * 60); // 다음 주 화요일 18:00
+  if (!(m.closeAt && m.closeAt > nowKst_())) f['마감 예정'] = close > nowKst_() ? close : '';
+  updateSurvey_(o.id, f);
+  o.state = MA_PUB; o.note = nowKst_() + ' 공개'; maWrite_(o);
+}
+
+function miraeAutoTick() {
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return;
+  try {
+    try { miraeAutoSync_(false); } catch (e) { Logger.log('sync: ' + e); }
+    var now = nowKst_();
+    maRead_().forEach(function (o) { if (o.state === MA_DRAFT && o.publishAt && o.publishAt <= now) { try { maPublish_(o); } catch (e) { Logger.log('pub ' + o.id + ': ' + e); } } });
+  } finally { lock.releaseLock(); }
+}
+
+/* 관리 화면용 */
+function miraeAutoList(key, gen) {
+  var me = requireKey_(key);
+  var rows = maRead_().filter(function (o) { return !gen || o.gen === gen; }).map(function (o) {
+    return { id: o.id, gen: o.gen, week: o.week, monday: o.monday, state: o.state, publishAt: o.publishAt, manual: o.manual, rec: o.rec, note: o.note };
+  });
+  return { rows: rows, before: miraeBefore_(), top: isTop_(me), staff: isTop_(me) ? miraeStaff_().join(', ') : '', canEdit: isTop_(me) || miraeStaff_().indexOf(me.email) >= 0, auto: PropertiesService.getScriptProperties().getProperty('MIRAE_AUTO') === '1' };
+}
+/** op: time(val='yyyy-MM-dd HH:mm') | auto(추천 시각으로) | now(지금 공개) | hold(자동 공개 멈춤) | resume */
+function miraeAutoSet(key, id, op, val) {
+  requireOwn_(key, id);
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var o = maRead_().filter(function (x) { return x.id === String(id); })[0];
+    if (!o) throw new Error('자동으로 만든 주간 설문이 아니에요.');
+    if (o.state === MA_PUB) throw new Error('이미 공개한 설문이에요.');
+    if (op === 'time') {
+      val = String(val || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(val)) throw new Error('시각 형식이 맞지 않아요.');
+      if (val <= nowKst_()) throw new Error('지금보다 이후 시각으로 정해 주세요. 바로 열려면 [지금 공개]를 누르세요.');
+      o.publishAt = val; o.manual = true; if (o.state === MA_HOLD) o.state = MA_DRAFT;
+    } else if (op === 'auto') { o.publishAt = o.rec; o.manual = false; }
+    else if (op === 'hold') o.state = MA_HOLD;
+    else if (op === 'resume') o.state = MA_DRAFT;
+    else if (op === 'now') { maPublish_(o); return { ok: true }; }
+    else throw new Error('알 수 없는 요청이에요.');
+    maWrite_(o);
+    return { ok: true, publishAt: o.publishAt };
+  } finally { lock.releaseLock(); }
+}
+/** 기본값(마지막 강의 끝나기 몇 분 전)·미래인재 설문 담당자(관리만) */
+function miraeAutoConf(key, o) {
+  var me = requireKey_(key); o = o || {};
+  if (!isTop_(me) && miraeStaff_().indexOf(me.email) < 0) throw new Error('미래인재 설문 담당자만 바꿀 수 있어요.');
+  var P = PropertiesService.getScriptProperties();
+  if (o.before != null) {
+    var n = parseInt(o.before, 10); if (!(n >= 0 && n <= 600)) throw new Error('0~600분 사이로 정해 주세요.');
+    var prev = miraeBefore_();
+    P.setProperty('MIRAE_BEFORE', String(n));
+    // 직접 정하지 않은 초안은 새 기본값으로 다시 계산(추천 시각 = 마지막 강의 끝 − 분)
+    var lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try { maRead_().forEach(function (r) { if (r.state !== MA_PUB && r.rec && prev !== n) { var rec = maShift_(maShift_(r.rec, -prev), n); r.rec = rec; if (!r.manual) r.publishAt = rec; maWrite_(r); } }); } finally { lock.releaseLock(); }
+  }
+  if (o.staff != null) {
+    if (!isTop_(me)) throw new Error('담당자 지정은 관리만 할 수 있어요.');
+    P.setProperty('MIRAE_STAFF', String(o.staff).toLowerCase().split(/[\s,;]+/).filter(function (x) { return /@/.test(x); }).join(','));
+  }
+  return { ok: true };
+}
+function miraeAutoSync(key) {
+  requireKey_(key);
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { miraeAutoSync_(true); } finally { lock.releaseLock(); }
+  return { ok: true };
 }
