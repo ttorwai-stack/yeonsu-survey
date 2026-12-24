@@ -196,7 +196,7 @@ function listCohortSurveys(course, cohort) {
   course = String(course || ''); cohort = String(cohort || '');
   if (!course || !cohort) return [];
   return listSurveys_().filter(function (m) { return m.course === course && m.cohort === cohort; })
-    .map(function (m) { return { id: m.id, title: m.title, status: m.status, created: m.created, closeAt: m.closeAt }; })
+    .map(function (m) { return { id: m.id, title: m.title, status: m.status, created: m.created, closeAt: m.closeAt, count: m.count }; })
     .reverse();
 }
 
