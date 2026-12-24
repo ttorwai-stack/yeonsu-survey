@@ -632,7 +632,7 @@
   function renderList() {
     var VIS = EMB && !SHOW_ALL ? SURVEYS.filter(embMine) : SURVEYS;
     var nOpen = VIS.filter(function (s) { return s.status === OPEN && !(EMB && s.course === MIRAE && !s.cohort); }).length;
-    var h = '<header class="top top-list"><div class="wrap top-in"><h1>' + (EMB ? '🗳️ 미래인재 ' + esc(EMB.gen) + ' 설문' : '설문 관리') + '</h1>' + (EMB ? '<button class="btn sm" id="emb-all">' + (SHOW_ALL ? '미래인재 ' + esc(EMB.gen) + ' 설문만 보기' : '다른 과정 설문도 보기') + '</button>' + (window.parent !== window ? '<button class="btn sm" id="emb-x">닫기</button>' : '') : '') + '</div></header><div class="wrap">' +
+    var h = '<header class="top top-list"><div class="wrap top-in"><h1>' + (EMB ? '🗳️ 미래인재 ' + esc(EMB.gen) + ' 설문' : '설문 관리') + '</h1>' + (EMB ? '<button class="btn sm" id="emb-all">' + (SHOW_ALL ? '미래인재 ' + esc(EMB.gen) + ' 설문만 보기' : '다른 과정 설문도 보기') + '</button>' + (window.parent !== window ? '<button class="btn sm" id="emb-x">닫기</button>' : '') : (API_ID === DEFAULT_API_ID ? MIRAE_GENS.map(function (g) { return '<a class="btn sm" target="_self" href="admin.html?mirae=' + encodeURIComponent(g) + '">미래인재 ' + g + ' 설문·주간 공개 시각</a>'; }).join('') : '')) + '</div></header><div class="wrap">' +
       (EMB ? embBar() : '') +
       '<div class="toolbar"><div class="grow"><h2>설문 ' + VIS.length + '개</h2><div class="sub">진행 중 ' + nOpen + '개 · 설문마다 결과 시트가 드라이브 「연수 설문」 폴더에 따로 만들어져요</div></div>' +
       '<button class="btn" id="refresh">새로고침</button><button class="btn primary" id="new" aria-expanded="false">새 설문 만들기 ▾</button></div>' +
