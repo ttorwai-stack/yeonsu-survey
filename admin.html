@@ -632,7 +632,7 @@
   function renderList() {
     var VIS = EMB && !SHOW_ALL ? SURVEYS.filter(embMine) : SURVEYS;
     var nOpen = VIS.filter(function (s) { return s.status === OPEN && !(EMB && s.course === MIRAE && !s.cohort); }).length;
-    var h = '<header class="top top-list"><div class="wrap top-in"><h1>' + (EMB ? '설문 목록' : '설문 관리') + '</h1>' + (EMB ? '<button class="btn sm" id="emb-all">' + (SHOW_ALL ? '미래인재 ' + esc(EMB.gen) + ' 설문만 보기' : '다른 과정 설문도 보기') + '</button>' : '') + '</div></header><div class="wrap">' +
+    var h = '<header class="top top-list"><div class="wrap top-in"><h1>' + (EMB ? '🗳️ 미래인재 ' + esc(EMB.gen) + ' 설문' : '설문 관리') + '</h1>' + (EMB ? '<button class="btn sm" id="emb-all">' + (SHOW_ALL ? '미래인재 ' + esc(EMB.gen) + ' 설문만 보기' : '다른 과정 설문도 보기') + '</button>' + (window.parent !== window ? '<button class="btn sm" id="emb-x">닫기</button>' : '') : '') + '</div></header><div class="wrap">' +
       (EMB ? embBar() : '') +
       '<div class="toolbar"><div class="grow"><h2>설문 ' + VIS.length + '개</h2><div class="sub">진행 중 ' + nOpen + '개 · 설문마다 결과 시트가 드라이브 「연수 설문」 폴더에 따로 만들어져요</div></div>' +
       '<button class="btn" id="refresh">새로고침</button><button class="btn primary" id="new" aria-expanded="false">새 설문 만들기 ▾</button></div>' +
@@ -845,6 +845,7 @@
   }
   function embBind() {
     var g = function (i) { return document.getElementById(i); };
+    if (g('emb-x')) g('emb-x').onclick = function () { try { window.parent.postMessage({ svy: 'close' }, location.origin); } catch (e) { /* 무시 */ } };
     if (g('emb-all')) g('emb-all').onclick = function () { SHOW_ALL = !SHOW_ALL; renderList(); };
     if (g('ma-save')) g('ma-save').onclick = function () { var b = this; b.disabled = true; api('miraeAutoConf', KEY, { before: g('ma-before').value }).then(function () { toast('기본값을 바꿨어요. 직접 정하지 않은 초안도 새 기본값으로 맞췄어요.'); loadList(); }).catch(function (e) { b.disabled = false; toast(errMsg(e)); }); };
     if (g('ma-sync')) g('ma-sync').onclick = function () { var b = this; b.disabled = true; b.textContent = '읽는 중…'; api('miraeAutoSync', KEY).then(function () { toast('일정을 다시 읽어 맞췄어요.'); loadList(); }).catch(function (e) { b.disabled = false; b.textContent = '일정 다시 읽기'; toast(errMsg(e)); }); };
