@@ -613,8 +613,31 @@
     });
   }
 
+  // 미래인재 연수생 페이지는 과정·기수가 이 글자와 똑같은 설문만 [설문] 탭에 띄우고 폰 알림을 보낸다 (연수원 서버에서만)
+  var MIRAE = '미래인재 성장과정', MIRAE_GENS = ['15기', '16기'];
+  function linkedGen(c) { return API_ID === DEFAULT_API_ID && c && String(c.course || '').trim() === MIRAE && MIRAE_GENS.indexOf(String(c.cohort || '').trim()) >= 0 ? String(c.cohort).trim() : ''; }
+  function askOpenToTrainees(g) { return confirm('미래인재 ' + g + ' 연수생 페이지 [설문] 탭에 바로 뜨고 폰 알림도 나가요.\n연수생에게 열까요?'); }
+
+  // 연수생 페이지에 뜨는 설문을 복사할 때: 기수를 비운 채 만들어, 고치기 전에 연수생에게 뜨지 않게 한다
+  function copyUnlinked(srcId) {
+    var made = null;
+    return api('getSurvey', srcId).then(function (r) {
+      var cfg = JSON.parse(JSON.stringify(r.config));
+      cfg.title = '(복사) ' + cfg.title; cfg.cohort = '';
+      return api('createSurvey', KEY, null, 'blank').then(function (n) { made = n; return api('saveConfig', KEY, n.id, cfg); });
+    }).then(function () { return made; });
+  }
+
   function newSurvey(srcId, btn, tpl) {
     btn.disabled = true; btn.textContent = '만드는 중…';
+    var src = srcId && SURVEYS.filter(function (x) { return x.id === srcId; })[0];
+    if (linkedGen(src)) {
+      copyUnlinked(srcId).then(function (r) {
+        toast('복사했어요. 아직 연수생에게는 안 떠요. 다 고친 뒤 [연수생 페이지]에서 기수를 고르고 저장하세요.');
+        openSurvey(r.id, 'cfg', true);
+      }).catch(function (e) { toast(errMsg(e)); loadList(); });
+      return;
+    }
     api('createSurvey', KEY, srcId, tpl || null).then(function (r) {
       toast(srcId ? '복사했어요. 제목·기수·시간표를 고쳐 주세요.' : '새 설문을 만들었어요. 내용을 채워 주세요.');
       openSurvey(r.id, 'cfg');
@@ -634,13 +657,14 @@
   function pasteSurvey(btn) {
     var cfg;
     try { cfg = parseConfigText(document.getElementById('paste-cfg').value); } catch (e) { return toast(errMsg(e)); }
+    var held = linkedGen(cfg); if (held) cfg.cohort = ''; // 확인하기 전에 연수생에게 뜨지 않게
     btn.disabled = true; btn.textContent = '만드는 중…';
     var made = null;
     api('createSurvey', KEY, null, 'blank').then(function (r) {
       made = r.id;
       return api('saveConfig', KEY, r.id, cfg);
     }).then(function () {
-      toast('만들었어요. 내용을 확인하고 [응답 화면 열기]로 점검해 보세요.');
+      toast(held ? '만들었어요. 아직 연수생에게는 안 떠요. 확인한 뒤 [연수생 페이지]에서 기수를 고르고 저장하세요.' : '만들었어요. 내용을 확인하고 [응답 화면 열기]로 점검해 보세요.');
       openSurvey(made, 'cfg', true);
     }).catch(function (e) {
       btn.disabled = false; btn.textContent = '이 설정으로 만들기';
@@ -753,6 +777,7 @@
   function toggleStatus(id, btn) {
     var s = SURVEYS.filter(function (x) { return x.id === id; })[0]; if (!s) return;
     var to = s.status === OPEN ? CLOSED : OPEN;
+    if (to === OPEN && linkedGen(s) && !askOpenToTrainees(linkedGen(s))) return;
     if (to === CLOSED && !confirm('「' + s.title + '」을(를) 마감할까요?\n마감하면 응답 링크로 더 이상 응답할 수 없어요. (다시 열 수 있어요)')) return;
     btn.disabled = true;
     api('setSurveyStatus', KEY, id, to).then(function () {
@@ -1543,12 +1568,29 @@
       '<button class="btn sm danger" data-del="1"' + at + '>삭제</button></div>';
   }
 
+  function traineeField(c) {
+    if (API_ID !== DEFAULT_API_ID) return '';
+    var g = linkedGen(c);
+    return '<label for="f-trainee">연수생 페이지</label><div><select id="f-trainee"><option value="">띄우지 않음</option>' +
+      MIRAE_GENS.map(function (x) { return '<option value="' + x + '"' + (x === g ? ' selected' : '') + '>미래인재 ' + x + '</option>'; }).join('') +
+      '</select><div class="hint">기수를 고르고 저장하면 그 기수 연수생 페이지 [설문] 탭에 뜨고 폰 알림이 나가요. 고치는 동안에는 [띄우지 않음]으로 두세요.</div></div>';
+  }
+  function bindTrainee() {
+    var sel = document.getElementById('f-trainee'); if (!sel) return;
+    var fc = document.getElementById('f-course'), fg = document.getElementById('f-cohort');
+    sel.onchange = function () {
+      if (sel.value) { fc.value = MIRAE; fg.value = sel.value; }
+      else if (linkedGen({ course: fc.value, cohort: fg.value })) fg.value = '';
+    };
+    fc.oninput = fg.oninput = function () { sel.value = linkedGen({ course: fc.value, cohort: fg.value }); };
+  }
+
   function drawConfig() {
     var c = W, body = document.getElementById('body'), tt = hasTimetable();
     var h = '<div class="toolbar"><div class="grow"><h2>설문 설정</h2><div class="sub">섹션 = 응답 화면의 한 페이지. 섹션 안에 문항을 원하는 종류·순서로 넣고 ▲▼로 순서를 바꿔요. [저장]을 눌러야 반영돼요.</div></div>' +
       '<a class="btn" id="preview" target="_blank" rel="noopener">응답 화면 열기</a><button class="btn" id="cfg-copy" title="저장된 설정을 텍스트로 복사 (다른 설문·다른 관리자에게 [설정 붙여넣기]로 쓸 수 있어요)">설정 복사</button><button class="btn" id="qform2" title="저장된 설정 기준">설문지 PDF</button><button class="btn primary" id="save">저장</button></div>';
     h += stepCard('', '첫 화면 · 마무리', '설문 맨 위에 보이는 제목·안내와 제출 후 감사 메시지', '<div class="form">' +
-      field('title', '설문 제목', c.title) + field('course', '과정명', c.course) + field('cohort', '기수 (선택)', c.cohort, '같은 과정을 여러 기수로 운영할 때만 적어요 (예: 4기). 비우면 응답 화면에 기수가 나오지 않아요.') +
+      field('title', '설문 제목', c.title) + traineeField(c) + field('course', '과정명', c.course) + field('cohort', '기수 (선택)', c.cohort, '같은 과정을 여러 기수로 운영할 때만 적어요 (예: 4기). 비우면 응답 화면에 기수가 나오지 않아요.') +
       field('period', '연수 기간', c.period) + area('intro', '안내 문구', c.intro, 5, '줄을 바꾸면 응답 화면에서도 그대로 줄이 바뀌어요.') +
       field('doneMsg', '제출 후 감사 메시지', c.doneMsg) + '</div>');
 
@@ -1567,6 +1609,7 @@
 
     document.getElementById('preview').href = surveyUrl(CUR);
     document.getElementById('save').onclick = saveCfg;
+    bindTrainee();
     document.getElementById('qform2').onclick = openQuestionnaire;
     document.getElementById('cfg-copy').onclick = function () {
       var txt = JSON.stringify(D.config);
@@ -1755,6 +1798,8 @@
     cfg.sections.some(function (s) { return s.blocks.some(function (b) { if ((b.type === 'scale' || b.type === 'timetable') && (b.labels.length < 3 || b.labels.length > 7)) { bad = '척도 이름은 쉼표로 구분해 3~7개를 적어 주세요. (5개면 5점 척도)'; return true; } }); });
     if (!cfg.title) bad = '설문 제목을 입력해 주세요.';
     if (bad) return toast(bad);
+    var lg = linkedGen(cfg);
+    if (lg && lg !== linkedGen(D.meta) && D.meta.status === OPEN && !askOpenToTrainees(lg)) return;
     var btn = document.getElementById('save'); btn.disabled = true; btn.textContent = '저장 중…';
     api('saveConfig', KEY, CUR, cfg).then(function () {
       D.config = cfg; W = JSON.parse(JSON.stringify(cfg));
