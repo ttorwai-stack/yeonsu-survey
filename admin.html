@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://ttorwai-stack.github.io/yulgok-fever/common/save.js?v=2"></script>
 <style>
   :root {
     color-scheme: light;
@@ -231,6 +232,18 @@
     .kpi .v { font-size: 24px; }
     .minis { grid-template-columns: minmax(0, 1fr); }
     .grid2 > *, .minis > * { min-width: 0; }
+    /* 과목별 상세: 표 대신 과목마다 세 줄(과목·응답 수 / 언제·누구 / 점수) */
+    #crs-tbl, #crs-tbl tbody { display: block; }
+    #crs-tbl thead, #crs-tbl .cellbar, .pc-only { display: none; }
+    #crs-tbl tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    #crs-tbl tbody tr:last-child { border-bottom: 0; }
+    #crs-tbl td { padding: 0; border: 0; text-align: left; word-break: keep-all; }
+    #crs-tbl .x-s { order: 1; flex: 1 1 calc(100% - 64px); min-width: 0; max-width: calc(100% - 56px); font-weight: 650; }
+    #crs-tbl .x-n { order: 2; margin-left: auto; color: var(--ink-2); white-space: nowrap; } #crs-tbl .x-n::after { content: '명'; }
+    #crs-tbl .x-d { order: 3; } #crs-tbl .x-t { order: 4; } #crs-tbl .x-i { order: 5; flex: 1 1 calc(100% - 132px); min-width: 0; }
+    #crs-tbl .x-d, #crs-tbl .x-t, #crs-tbl .x-i { font-size: 13px; color: var(--ink-3); }
+    #crs-tbl .x-m { order: 6; font-weight: 700; } #crs-tbl .x-m::before { content: attr(data-l) ' '; font-weight: 500; color: var(--ink-2); }
+    #crs-tbl .x-p { order: 6; margin-left: -4px; margin-right: 8px; font-size: 13px; color: var(--ink-2); } #crs-tbl .x-p::before { content: '('; } #crs-tbl .x-p::after { content: ')'; }
   }
   @media (max-width: 820px) {
     .grid2 { grid-template-columns: 1fr; }
@@ -1250,7 +1263,7 @@
       seg('metric', [['both', S.itemKeys.join('+')]].concat(S.itemKeys.map(function (k, i) { return [String(i), k]; }))) +
       seg('sort', [['pos', '시간표순'], ['desc', '점수 높은 순'], ['asc', '점수 낮은 순']]) +
       '<div class="legend" id="cr-legend" style="margin:0"></div></div>') +
-      '<div class="card"><div class="card-h"><div><h3>과목별 상세</h3><div class="d">시간표 순서 · 열 제목을 누르면 정렬</div></div></div><div class="tbl-wrap"><table id="crs-tbl"><thead><tr>' +
+      '<div class="card"><div class="card-h"><div><h3>과목별 상세</h3><div class="d">시간표 순서<span class="pc-only"> · 열 제목을 누르면 정렬</span></div></div></div><div class="tbl-wrap"><table id="crs-tbl"><thead><tr>' +
       '<th data-sort="pos">일자</th><th>시간</th><th data-sort="title">과목</th><th>강사</th><th class="num" data-sort="n">응답</th>' +
       S.itemKeys.map(function (k, i) { return '<th class="num" data-sort="m' + i + '">' + esc(k) + ' 평균</th><th class="num" data-sort="t' + i + '">' + esc(k) + ' 만족 비율</th>'; }).join('') +
       '</tr></thead><tbody></tbody></table></div></div>';
@@ -1265,7 +1278,8 @@
   }
   function kpi(k, v, unit, s) { return '<div class="kpi"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '<small>' + esc(unit) + '</small></div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>'; }
 
-  function courseLabel(c) { return c.date + ' ' + c.time + ' ' + c.title + ' (' + String(c.inst).split(/\s+/).pop() + ')'; }
+  function instName(c) { return String(c.inst || '').trim().split(/\s+/).pop(); } // 주간 설문처럼 강사를 안 적은 과목은 빈 글자
+  function courseLabel(c) { return c.date + ' ' + c.time + ' ' + c.title + (instName(c) ? ' (' + instName(c) + ')' : ''); }
 
   function fillCourseTable(S, key, dir) {
     fillCourseTable._k = key; fillCourseTable._d = dir;
@@ -1276,10 +1290,10 @@
       return (va > vb ? 1 : va < vb ? -1 : 0) * dir;
     });
     document.querySelector('#crs-tbl tbody').innerHTML = rows.map(function (c) {
-      return '<tr><td>' + esc(c.date) + '</td><td>' + esc(c.time) + '</td><td>' + esc(c.title) + (c.split ? '<span class="badge">분반</span>' : '') + '</td><td>' + esc(c.inst) + '</td><td class="num">' + c.n + '</td>' +
+      return '<tr><td class="x-d">' + esc(c.date) + '</td><td class="x-t">' + esc(c.time) + '</td><td class="x-s">' + esc(c.title) + (c.split ? '<span class="badge">분반</span>' : '') + '</td><td class="x-i">' + esc(c.inst) + '</td><td class="num x-n">' + c.n + '</td>' +
         S.itemKeys.map(function (k, i) {
           var s = c.by[k];
-          return '<td class="num">' + f2(s.mean) + '<span class="cellbar' + (i ? ' b' : '') + '" style="width:' + Math.max(0, (s.mean - 1) / 4 * 50) + 'px"></span></td><td class="num">' + pct(s.top2) + '</td>';
+          return '<td class="num x-m" data-l="' + esc(k) + '">' + f2(s.mean) + '<span class="cellbar' + (i ? ' b' : '') + '" style="width:' + Math.max(0, (s.mean - 1) / 4 * 50) + 'px"></span></td><td class="num x-p">' + pct(s.top2) + '</td>';
         }).join('') + '</tr>';
     }).join('');
   }
@@ -1299,7 +1313,10 @@
 
   function courseChartConfig(S, view, fixed) {
     var v = courseView(S, view);
-    var labels = v.rows.map(function (c) { return (view.sort !== 'pos' ? v.rank(c) + '위  ' : '') + courseLabel(c) + (c.split ? ' ·분반' : ''); });
+    var full = v.rows.map(function (c) { return (view.sort !== 'pos' ? v.rank(c) + '위  ' : '') + courseLabel(c) + (c.split ? ' ·분반' : ''); });
+    // 폰: 긴 이름표가 왼쪽에서 잘리므로 두 줄(과목 / 언제·강사)로 나눠 쓴다
+    var phone = !fixed && window.innerWidth <= 700, cut = function (t, n) { t = String(t); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+    var labels = phone ? v.rows.map(function (c) { return [(view.sort !== 'pos' ? v.rank(c) + '위 ' : '') + cut(c.title, 13), cut(c.date + ' ' + c.time + (instName(c) ? ' · ' + instName(c) : ''), 18)]; }) : full;
     return {
       type: 'bar',
       data: { labels: labels, datasets: v.keys.map(function (k) {
@@ -1311,8 +1328,8 @@
       options: {
         indexAxis: 'y', maintainAspectRatio: false, responsive: !fixed, animation: fixed ? false : undefined, devicePixelRatio: fixed ? 2 : undefined,
         layout: { padding: { right: 8 } },
-        scales: { x: { min: 1, max: S.cn || 5, ticks: { stepSize: 1 }, title: { display: true, text: '평균 점수 (1~' + (S.cn || 5) + ')' }, grid: { color: '#e1e0d9' } }, y: { grid: { display: false }, ticks: { color: '#0b0b0b' } } },
-        plugins: { legend: { display: false }, tooltip: { enabled: !fixed, callbacks: { label: function (c) { return ' ' + c.dataset.label + ': ' + c.parsed.x.toFixed(2) + '점 (' + c.dataset._n[c.dataIndex] + '명)'; } } } }
+        scales: { x: { min: 1, max: S.cn || 5, ticks: { stepSize: 1 }, title: { display: true, text: '평균 점수 (1~' + (S.cn || 5) + ')' }, grid: { color: '#e1e0d9' } }, y: { grid: { display: false }, ticks: phone ? { color: '#0b0b0b', font: { size: 11 } } : { color: '#0b0b0b' } } },
+        plugins: { legend: { display: false }, tooltip: { enabled: !fixed, callbacks: { title: function (x) { return full[x[0].dataIndex]; }, label: function (c) { return ' ' + c.dataset.label + ': ' + c.parsed.x.toFixed(2) + '점 (' + c.dataset._n[c.dataIndex] + '명)'; } } } }
       },
       plugins: [whiteBg, endLabels],
       _height: 60 + v.rows.length * v.perRow
@@ -1332,10 +1349,7 @@
 
   function savePng(id, name) {
     var ch = charts.filter(function (c) { return c.canvas.id === id; })[0]; if (!ch) return;
-    var a = document.createElement('a');
-    a.href = ch.toBase64Image('image/png', 1);
-    a.download = [cohort, name].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '_') + '.png';
-    document.body.appendChild(a); a.click(); a.remove();
+    YSave.b64(ch.toBase64Image('image/png', 1).split(',')[1], [cohort, name].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '_') + '.png', 'image/png');
   }
   window.addEventListener('beforeprint', function () { charts.forEach(function (c) { c.resize(); }); });
 
@@ -1639,7 +1653,7 @@
     S.open.forEach(function (q) { S.resp.forEach(function (o) { var t = String(o[q.q] || '').trim(); if (t) op.push([o['응답ID'], q.q, t]); }); });
     addSheet(wb, '서술형', op, [18, 18, 90]);
 
-    XLSX.writeFile(wb, ([c.course || '설문', cohort, '결과'].filter(Boolean).join('_') + '.xlsx').replace(/[\\/:*?"<>|]/g, '_'));
+    YSave.xlsx(wb, ([c.course || '설문', cohort, '결과'].filter(Boolean).join('_') + '.xlsx').replace(/[\\/:*?"<>|]/g, '_'));
   }
   function numify(v) { return v !== '' && /^-?\d+(\.\d+)?$/.test(String(v)) ? +v : v; }
   function addSheet(wb, name, aoa, widths) {
