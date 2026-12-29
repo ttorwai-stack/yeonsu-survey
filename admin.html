@@ -176,7 +176,7 @@
   html.emb .ma-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--ink-2); }
   html.emb .ma-bar input[type=number] { width: 64px; padding: 4px 6px; border: 1px solid var(--axis); border-radius: 6px; }
   html.emb .ma-bar input[type=text] { width: 260px; padding: 4px 6px; border: 1px solid var(--axis); border-radius: 6px; }
-  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 30; display: none; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 90; display: none; }
 
   /* 폰: 상단은 [← 목록] / 제목 / 탭·버튼 순으로 줄을 나눠 쌓고, 설문 목록 표는 카드로 바꾼다 */
   @media (max-width: 720px) {
@@ -579,7 +579,13 @@
       var pre = SURVEYS.filter(function (s) { return s.status === OPEN; }).slice(0, 2);
       if (!pre.length && SURVEYS[0]) pre = [SURVEYS[0]];
       pre.forEach(function (s) { fetchResults(s.id).catch(function () { /* 누를 때 다시 시도 */ }); });
-    }).catch(function (e) { loading(null); KEY = ''; ss('svy-admin', ''); showLogin(String(errMsg(e)).replace(/^LOGIN: /, '')); });
+    }).catch(function (e) {
+      loading(null); var m = String(errMsg(e));
+      if (/^LOGIN/.test(m)) { KEY = ''; ss('svy-admin', ''); return showLogin(m.replace(/^LOGIN: /, '')); }
+      // 인터넷·서버가 잠깐 안 될 때는 로그인을 지우지 않고 다시 불러올 수 있게
+      root.innerHTML = '<div class="empty">' + esc(m) + '<br><button class="btn" id="relist" style="margin-top:12px">다시 불러오기</button></div>';
+      document.getElementById('relist').onclick = loadList;
+    });
   }
 
   // 결과 요청은 설문마다 2분간 재사용한다 (미리 받기·진행 중인 요청 포함). 새로고침 버튼은 force로 새로 받는다.
