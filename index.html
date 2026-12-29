@@ -705,7 +705,8 @@
 
   function showChooser() {
     return Promise.all([api('listOpenSurveys'), api('getAppUrl')]).then(function (r) {
-      var list = r[0], base = r[1];
+      /* 미래인재 설문은 기수 칸이 비어 있으면 아직 연수생에게 공개하지 않은 초안(주간 설문은 정한 시각에 기수가 채워짐) → 목록에서 뺀다 */
+      var list = r[0].filter(function (s) { return !(s.course === '미래인재 성장과정' && !s.cohort); }), base = r[1];
       app.innerHTML = '<main><div class="intro"><h2>진행 중인 설문</h2><p>참여할 설문을 선택해 주세요.</p></div>' +
         (list.length ? list.map(function (s) {
           return '<a class="card pick-survey" href="' + esc(base + '?s=' + encodeURIComponent(s.id) + (MODE === 'http' && apiParam() ? '&' + apiParam() : '')) + '" target="_top"><div class="sess-t">' + esc(s.title) + '</div>' +
