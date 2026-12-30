@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://ttorwai-stack.github.io/yulgok-fever/common/busy.js?v=14"></script>
 <script src="https://ttorwai-stack.github.io/yulgok-fever/common/save.js?v=2"></script>
 <style>
   :root {
@@ -412,7 +413,7 @@
     var ctl = window.AbortController ? new AbortController() : null;
     var limit = /^(getResults|listSurveys|createSurvey|saveConfig)$/.test(name) ? 90000 : 30000; // 무거운 관리자 요청은 넉넉히
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, limit) : null;
-    return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: name, args: args }), signal: ctl ? ctl.signal : undefined })
+    return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: name, args: args }), signal: ctl ? ctl.signal : undefined, ybg: true })
       .then(function (r) {
         clearTimeout(timer);
         return r.text().then(function (t) {
@@ -452,7 +453,10 @@
       launch();
     });
   }
-  function api(name) {
+  var WRITES = /^(createSurvey|deleteSurvey|saveConfig|setSurveyStatus|setCloseAt|miraeAuto(Conf|Set|Sync))$/;
+  function busy(p) { return window.YBusy ? YBusy.track(p) : p; }
+  function api(name) { var p = call.apply(null, arguments); return WRITES.test(name) ? busy(p) : p; }
+  function call(name) {
     var args = Array.prototype.slice.call(arguments, 1);
     return ready.then(function () {
       if (MODE === 'mock') return window.MockAPI[name].apply(null, args);
@@ -490,7 +494,7 @@
   function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) { return null; } }
   function f2(x) { return isFinite(x) ? x.toFixed(2) : '–'; }
   function pct(x) { return isFinite(x) ? (x * 100).toFixed(1) + '%' : '–'; }
-  function toast(m) { var t = document.getElementById('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(function () { t.style.display = 'none'; }, 2600); }
+  function toast(m, ms) { var t = document.getElementById('toast'); t.textContent = String(m).replace(/^LOGIN: /, ''); t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(function () { t.style.display = 'none'; }, ms || 2600); }
   function errMsg(e) { return (e && e.message) || String(e); }
 
   if (window.Chart) {
@@ -570,7 +574,7 @@
   var NAV_SKIP = 0;
   function navState() { try { return !!(history.state && history.state.svy); } catch (e) { return false; } }
   function navIn() { if (MODE !== 'http' || navState()) return; try { history.pushState({ svy: 1 }, ''); } catch (e) { /* 무시 */ } }
-  window.addEventListener('popstate', function () { if (NAV_SKIP) { NAV_SKIP = 0; return; } if (CUR) loadList(); });
+  window.addEventListener('popstate', function () { if (NAV_SKIP) { NAV_SKIP = 0; return; } if (!CUR) return; if (leave()) loadList(); else navIn(); });
 
   function loadList() {
     if (navState()) { NAV_SKIP = 1; try { history.back(); } catch (e) { NAV_SKIP = 0; } }
@@ -720,13 +724,13 @@
     btn.disabled = true; btn.textContent = '만드는 중…';
     var src = srcId && SURVEYS.filter(function (x) { return x.id === srcId; })[0];
     if (linkedGen(src)) {
-      copyUnlinked(srcId).then(function (r) {
+      busy(copyUnlinked(srcId)).then(function (r) {
         toast('복사했어요. 아직 연수생에게는 안 떠요. 다 고친 뒤 [연수생 페이지]에서 기수를 고르고 저장하세요.');
         openSurvey(r.id, 'cfg', true);
       }).catch(function (e) { toast(errMsg(e)); loadList(); });
       return;
     }
-    api('createSurvey', KEY, srcId, tpl || null).then(function (r) { return EMB ? embAdopt(r.id) : r; }).then(function (r) {
+    busy(api('createSurvey', KEY, srcId, tpl || null).then(function (r) { return EMB ? embAdopt(r.id) : r; })).then(function (r) {
       toast(EMB ? '만들었어요. 아직 연수생에게는 안 떠요. 다 고친 뒤 목록에서 [연수생에게 열기]를 누르세요.' : srcId ? '복사했어요. 제목·기수·시간표를 고쳐 주세요.' : '새 설문을 만들었어요. 내용을 채워 주세요.');
       openSurvey(r.id, 'cfg');
     }).catch(function (e) { btn.disabled = false; toast(errMsg(e)); renderList(); });
@@ -913,6 +917,7 @@
   }
 
   function openSurvey(id, which, force) {
+    keep();
     charts.forEach(function (c) { c.destroy(); }); charts = [];
     CUR = id; tab = which || 'dash'; cohort = null;
     // 설정만 볼 때는 무거운 결과(응답 전체) 대신 설정만 가볍게 받는다. 결과는 뒤에서 미리 받아 둔다.
@@ -936,7 +941,12 @@
       var cs = cohorts();
       cohort = cs.indexOf(D.config.cohort) >= 0 ? D.config.cohort : cs[cs.length - 1] || D.config.cohort;
       render();
-    }).catch(function (e) { loading(null); toast(errMsg(e)); loadList(); });
+    }).catch(function (e) {
+      if (CUR !== id) return;
+      loading(null); toast(errMsg(e));
+      if (D && DR && DR.id === id) { tab = 'cfg'; return render(); }
+      loadList();
+    });
   }
 
   /* ───── 데이터 가공 ───── */
@@ -1044,6 +1054,7 @@
 
   /* ───── 화면 ───── */
   function render() {
+    keep();
     charts.forEach(function (c) { c.destroy(); }); charts = [];
     var cs = cohorts();
     var m = D.meta;
@@ -1051,14 +1062,14 @@
     if (ro) tab = 'dash';
     navIn();
     root.innerHTML = '<header class="top"><div class="wrap top-in"><button class="back" id="back">← 설문 목록</button><h1>' + esc(D.config.title) + statusBadge(m.status) + '</h1>' +
-      '<nav class="tabs"><button class="tab' + (tab === 'dash' ? ' on' : '') + '" data-tab="dash">결과</button>' + (ro ? '' : '<button class="tab' + (tab === 'cfg' ? ' on' : '') + '" data-tab="cfg">설문 설정</button>') + '</nav>' +
+      '<nav class="tabs"><button class="tab' + (tab === 'dash' ? ' on' : '') + '" data-tab="dash">결과</button>' + (ro ? '' : '<button class="tab' + (tab === 'cfg' ? ' on' : '') + '" data-tab="cfg">설문 설정' + (tab !== 'cfg' && DR && DR.id === CUR ? ' (저장 전)' : '') + '</button>') + '</nav>' +
       (ro ? '<span class="muted" style="font-size:13px">담당 ' + esc(m.ownerName || '') + ' · 보기 전용</span>' : '') +
       '<button class="btn" id="copy-link">응답 링크 복사</button>' + (ro ? '' : '<button class="btn" id="toggle">' + (m.status === OPEN ? '마감하기' : '다시 열기') + '</button>' +
       (m.status === OPEN ? '<button class="btn" id="sched" title="정한 시각에 자동으로 마감해요">' + (m.closeAt ? esc(m.closeAt) + ' 마감 예정' : '예약 마감') + '</button>' : (m.canDel === false ? '' : '<button class="btn danger" id="del" title="마감된 설문을 삭제해요 (결과 시트는 드라이브 휴지통으로)">삭제</button>'))) +
       (m.top && m.sheetUrl && m.sheetUrl !== 'about:blank' ? '<a class="btn" href="' + esc(m.sheetUrl) + '" target="_blank" rel="noopener">시트 열기</a>' : '') +
       '</div></header><div class="wrap" id="body"></div>';
     root.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { if (b.dataset.tab === 'dash' && D.partial) return openSurvey(CUR, 'dash'); tab = b.dataset.tab; render(); }; });
-    document.getElementById('back').onclick = loadList;
+    document.getElementById('back').onclick = function () { if (leave()) loadList(); };
     document.getElementById('copy-link').onclick = function () { copyLink(CUR); };
     var tg = document.getElementById('toggle');
     if (tg) tg.onclick = function () {
@@ -1677,10 +1688,164 @@
     return '<div class="card"><div class="card-h"><div><h3>' + num + ' ' + esc(title) + '</h3>' + (desc ? '<div class="d">' + esc(desc) + '</div>' : '') + '</div></div>' + inner + '</div>';
   }
 
-  function renderConfig() {
-    W = JSON.parse(JSON.stringify(D.config));
-    drawConfig();
+  /* ── (12.30) 적던 설정 지키기 · 둘이 같이 고칠 때 합치기 ──
+     W0 = 이 화면을 처음 그렸을 때의 값(아무것도 안 고친 상태), BS = 그때 서버에 있던 설정,
+     SENT = 보냈는데 답을 못 받은 설정, DR = 결과 탭에 다녀오거나 마감하는 동안 맡아 둔 것 */
+  var W0 = null, BS = null, SENT = null, DR = null, DRAFT = 'svy-cfg-draft';
+  function cp(x) { return x == null ? x : JSON.parse(JSON.stringify(x)); }
+  // 견줄 때 쓰는 글자: 빈칸·없음·꺼짐은 같은 것으로 본다
+  function canon(x) {
+    if (x == null || x === '' || x === false) return '';
+    if (Array.isArray(x)) return '[' + x.map(canon).join(',') + ']';
+    if (typeof x !== 'object') return JSON.stringify(x);
+    return '{' + Object.keys(x).sort().map(function (k) { var c = canon(x[k]); return c === '' ? '' : JSON.stringify(k) + ':' + c; }).filter(Boolean).join(',') + '}';
   }
+  function same(a, b) { return canon(a) === canon(b); }
+
+  function renderConfig() {
+    var d = DR && DR.id === CUR ? DR : null, lost = d ? null : draftOf(CUR); DR = null;
+    if (d || lost) {
+      d = d || lost; W = d.W; W0 = d.W0; BS = d.BS;
+      drawConfig(); window.scrollTo(0, d.y || 0);
+      if (lost) toast('로그인이 풀려 저장하지 못했던 설정이에요. [저장]을 누르면 반영돼요.');
+      return;
+    }
+    BS = cp(D.config); W = cp(D.config);
+    drawConfig(); collect(); W0 = cp(W);
+  }
+  function cfgOn() { return !!(CUR && W && W0 && document.getElementById('f-title')); }
+  function dirty() {
+    if (cfgOn()) { collect(); return !same(W, W0); }
+    return !!(CUR && DR && DR.id === CUR);
+  }
+  // 화면을 다시 그리기 전에(결과 탭·마감하기·예약 마감): 고치던 것이 있으면 맡아 둔다
+  function keep() {
+    if (cfgOn()) DR = dirty() ? { id: CUR, W: W, W0: W0, BS: BS, y: window.scrollY || 0 } : null;
+    W = W0 = null;
+  }
+  // 설문을 떠날 때: 저장 안 한 것이 있으면 묻는다(true = 떠나도 됨)
+  function leave() {
+    if (dirty() && !confirm('저장하지 않은 설문 설정이 있어요. 저장하지 않고 나갈까요?\n[취소]를 누르면 고치던 내용이 그대로 있어요.')) return false;
+    DR = W = W0 = null;
+    return true;
+  }
+  window.addEventListener('beforeunload', function (e) { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+  window.YSvyLeave = leave; window.YSvyDirty = dirty; // 미래인재 운영 앱이 이 화면을 창으로 띄웠을 때, 닫기 전에 물어봄
+  // 로그인이 풀려(6시간) 저장하지 못한 설정은 이 기기에 하루 맡아 두고, 다시 들어와 같은 설문의 설정을 열면 이어서 보여 준다
+  function draftPut() { try { localStorage.setItem(DRAFT, JSON.stringify({ id: CUR, W: W, W0: W0, BS: BS, t: Date.now() })); return true; } catch (e) { return false; } }
+  function draftOf(id) {
+    try {
+      var o = JSON.parse(localStorage.getItem(DRAFT) || 'null');
+      if (!o || (Date.now() - o.t < 864e5 && o.id !== id)) return null;
+      localStorage.removeItem(DRAFT);
+      return o.id === id && Date.now() - o.t < 864e5 && o.W && o.W0 && o.BS ? o : null;
+    } catch (e) { return null; }
+  }
+
+  /*MERGE*/
+  var TOPF = { title: '설문 제목', course: '과정명', cohort: '기수', period: '연수 기간', intro: '안내 문구', doneMsg: '제출 후 감사 메시지' };
+  var BLKF = { label: '문항 이름', mode: '응답 방식', max: '고르는 개수', options: '선택지', other: '[기타] 넣기', placeholder: '기타 칸 안내 문구', title: '묶음 이름', labels: '척도', posName: '위쪽 두 칸 비율 이름', items: '문항', splitHint: '분반 선택 안내', slots: '시간표', short: '짧은 이름', text: '질문', required: '필수' };
+  function blkName(b) { return '「' + (b.label || b.title || b.short || BLOCK_NAMES[b.type]) + '」'; }
+  /** base = 내가 열 때의 서버 값, first = 그때 화면 값, mine = 내가 고친 값, now = 지금 서버 값
+      → { v: 합친 설정, hit: 서로 다르게 고친 곳(글), got: 다른 사람이 고친 것을 받아들인 수 }
+      내가 안 고친 칸은 지금 서버 값, 고친 칸은 내 값. 문항·섹션을 넣고 빼고 옮긴 것도 양쪽 것을 다 살린다. */
+  function mergeCfg(base, first, mine, now) {
+    var hit = [], got = 0;
+    mine = cp(mine);
+    function idx(c) { var o = { s: {}, b: {} }; ((c && c.sections) || []).forEach(function (s) { o.s[s.id] = s; (s.blocks || []).forEach(function (b) { o.b[b.id] = b; }); }); return o; }
+    function each(o, f) { Object.keys(o).forEach(f); }
+    // 시간표 줄의 번호(id)는 견주지 않는다
+    function val(k, v) { return k === 'slots' && Array.isArray(v) ? canon(v.map(function (t) { return [t.date, t.time, t.options]; })) : canon(v); }
+    function eq(a, b, skip) { var ks = {}; each(a, function (k) { ks[k] = 1; }); each(b, function (k) { ks[k] = 1; }); return Object.keys(ks).every(function (k) { return k === 'id' || k === skip || val(k, a[k]) === val(k, b[k]); }); }
+    var B = idx(base), F = idx(first), N = idx(now), M = idx(mine);
+
+    // 둘이 새로 넣은 것은 번호가 같게 매겨질 수 있다(c5 등) → 내 것의 번호를 바꾼다
+    function fresh(id) { var p = String(id).replace(/\d+$/, ''), k = 1; function used(x) { return [B, N, M].some(function (o) { return o.s[x] || o.b[x]; }); } while (used(p + k)) k++; return p + k; }
+    mine.sections.forEach(function (s) {
+      if (N.s[s.id] && !B.s[s.id] && !same(s, N.s[s.id])) { s.id = fresh(s.id); M.s[s.id] = s; }
+      s.blocks.forEach(function (b) { if (N.b[b.id] && !B.b[b.id] && !eq(b, N.b[b.id])) { b.id = fresh(b.id); M.b[b.id] = b; } });
+    });
+    M = idx(mine);
+
+    // 칸마다 합치기
+    function fields(b, f, m, n, names, where) {
+      var o = {}, ks = {};
+      [n, m, f, b].forEach(function (x) { each(x, function (k) { ks[k] = 1; }); });
+      each(ks, function (k) {
+        if (k === 'sections' || k === 'blocks') return;
+        var his = val(k, n[k]) !== val(k, b[k]), v = m[k];
+        if (val(k, m[k]) === val(k, f[k])) { v = n[k]; if (his) got++; }
+        else if (his && val(k, n[k]) !== val(k, m[k])) hit.push(where + (names[k] || k) + (typeof n[k] === 'string' && n[k] && n[k].length <= 40 ? ' (다른 사람이 적은 것: ' + n[k] + ')' : ''));
+        if (v !== undefined) o[k] = v;
+      });
+      return o;
+    }
+    var out = fields(base, first, mine, now, TOPF, '');
+
+    // 남길 문항 고르기
+    var stay = {}, whole = {}; // whole = 다른 사람이 지운 섹션인데 내가 이름·설명을 고친 것
+    function secEq(a, b) { return eq(a, b, 'blocks'); }
+    function secName(s) { return '「' + (s.title || s.id) + '」 섹션'; }
+    each(M.s, function (id) {
+      if (N.s[id] || !B.s[id] || secEq(M.s[id], F.s[id])) return;
+      hit.push(secName(M.s[id]) + ' (다른 사람은 지웠어요)'); whole[id] = 1;
+      M.s[id].blocks.forEach(function (b) { stay[b.id] = 1; });
+    });
+    each(N.s, function (id) { if (!M.s[id] && B.s[id] && !secEq(N.s[id], B.s[id])) hit.push(secName(N.s[id]) + ' (나는 지웠고, 다른 사람은 고쳤어요)'); });
+    each(M.b, function (id) {
+      if (N.b[id] || !B.b[id]) { stay[id] = 1; return; }
+      if (stay[id]) return;
+      if (eq(M.b[id], F.b[id])) { got++; return; } // 다른 사람이 지웠고 나는 안 고침
+      stay[id] = 1; hit.push(blkName(M.b[id]) + ' 문항 (다른 사람은 지웠어요)');
+    });
+    each(N.b, function (id) {
+      if (M.b[id]) return;
+      if (!B.b[id]) { stay[id] = 1; got++; return; } // 다른 사람이 새로 넣음
+      if (!eq(N.b[id], B.b[id])) hit.push(blkName(N.b[id]) + ' 문항 (나는 지웠고, 다른 사람은 고쳤어요)');
+    });
+
+    // 차례: 양쪽에 다 있는 것의 차례를 다른 사람만 바꿨으면 그 차례, 아니면 내 차례. 한쪽에만 있는 것은 앞에 있던 것 바로 뒤에 끼운다
+    function order(c) { return c.sections.map(function (s) { return { id: s.id, blocks: s.blocks.map(function (b) { return b.id; }) }; }); }
+    function common(c) {
+      var L = [];
+      order(c).forEach(function (s) {
+        if (B.s[s.id] && N.s[s.id] && M.s[s.id]) L.push('#' + s.id);
+        s.blocks.forEach(function (id) { if (B.b[id] && N.b[id] && M.b[id]) L.push(s.id + '/' + id); });
+      });
+      return L.join(' ');
+    }
+    var his = common(now) !== common(base), my = common(mine) !== common(first), lead = his && !my ? now : mine, side = lead === mine ? now : mine;
+    if (his && my && common(now) !== common(mine)) hit.push('섹션·문항 순서');
+    if (his && !my) got++;
+    var placed = {}, prev = null, S = order(lead).map(function (s) { return { id: s.id, blocks: s.blocks.filter(function (id) { if (!stay[id]) return false; placed[id] = 1; return true; }) }; });
+    order(side).forEach(function (o) {
+      var s = S.filter(function (x) { return x.id === o.id; })[0], add = o.blocks.filter(function (id) { return stay[id] && !placed[id]; });
+      if (!s) {
+        if (B.s[o.id] && !add.length && !whole[o.id]) return; // 앞선 쪽이 지운 섹션
+        s = { id: o.id, blocks: [] }; S.splice(prev ? S.indexOf(prev) + 1 : 0, 0, s);
+      }
+      add.forEach(function (id) {
+        var p = -1, k = o.blocks.indexOf(id) - 1;
+        for (; k >= 0 && p < 0; k--) p = s.blocks.indexOf(o.blocks[k]);
+        s.blocks.splice(p + 1, 0, id); placed[id] = 1;
+      });
+      prev = s;
+    });
+    S = S.filter(function (s) { return !B.s[s.id] || (M.s[s.id] && N.s[s.id]) || s.blocks.length || whole[s.id]; });
+
+    out.sections = S.map(function (s) {
+      var m = M.s[s.id], n = N.s[s.id], o = m && n ? fields(B.s[s.id] || n, F.s[s.id] || n, m, n, { title: '이름', desc: '설명' }, secName(m) + ' ') : cp(m || n);
+      o.id = s.id;
+      o.blocks = s.blocks.map(function (id) {
+        var a = M.b[id], c = N.b[id], x = a && c ? fields(B.b[id] || c, F.b[id] || c, a, c, BLKF, blkName(a) + ' ') : cp(a || c);
+        x.id = id;
+        return x;
+      });
+      return o;
+    });
+    return { v: out, hit: hit, got: got };
+  }
+  /*MERGE-END*/
 
   function allIds() { var u = {}; W.sections.forEach(function (s) { u[s.id] = 1; s.blocks.forEach(function (b) { u[b.id] = 1; }); }); return u; }
   function newId(prefix) { var u = allIds(), n = 1; while (u[prefix + n]) n++; return prefix + n; }
@@ -1779,7 +1944,7 @@
       var rows = [], gi = 0;
       b.slots.forEach(function (s) {
         var g = s.options.length > 1 ? String.fromCharCode(65 + gi++) : '';
-        s.options.forEach(function (o) { rows.push([s.date, s.time, o.title, o.instructor, g]); });
+        s.options.forEach(function (o) { rows.push([s.date, s.time, o.title, o.instructor, g, s.id]); });
       });
       h += '<label>과목마다 묻는 문항</label><div><textarea data-f="items" rows="3" aria-label="과목마다 묻는 문항">' + esc(b.items.map(function (i) { return i.key + ' | ' + i.text; }).join('\n')) + '</textarea><div class="hint">한 줄에 하나씩 "구분 | 문항" (예: 강사 | 강사는 이해하기 쉽게 전달하였다.)</div></div>' +
         fieldF('labels', '척도 (1점 → 맨 끝 점수)', b.labels.join(', '), '쉼표로 3~7개 (개수 = 몇 점 척도)') +
@@ -1788,7 +1953,7 @@
         '<div class="act"><button class="btn sm" data-tt="paste-toggle">엑셀에서 붙여넣기</button><button class="btn sm" data-tt="add-row">줄 추가</button></div></div>' +
         '<div id="paste-box" style="display:none;margin-bottom:10px"><textarea id="paste" style="width:100%;min-height:120px;padding:8px;border:1px solid var(--axis);border-radius:8px" placeholder="엑셀에서 [일자, 시간, 과목, 강사, 분반] 5개 열을 복사해 붙여넣으세요. (분반 열은 없어도 됨)"></textarea>' +
         '<button class="btn sm" data-tt="paste-apply" style="margin-top:6px">표에 적용 (기존 시간표 대체)</button></div>' +
-        '<div class="tbl-wrap"><table class="tt"><thead><tr><th style="width:110px">일자</th><th style="width:70px">시간</th><th>과목</th><th>강사 (소속 이름)</th><th class="grp">분반</th><th style="width:36px"></th></tr></thead><tbody id="tt">' + rows.map(ttRow).join('') + '</tbody></table></div>';
+        '<div class="tbl-wrap"><table class="tt"><thead><tr><th style="width:110px">일자</th><th style="width:70px">시간</th><th>과목</th><th>강사 (소속 이름)</th><th class="grp">분반</th><th style="width:36px"></th></tr></thead><tbody id="tt">' + rows.map(function (x) { return ttRow(x.slice(0, 5), x[5]); }).join('') + '</tbody></table></div>';
       return h + '</div>';
     } else if (b.type === 'text') {
       h += fieldF('short', '짧은 이름', b.short, '결과 화면과 엑셀의 열 이름') + fieldF('text', '질문', b.text) +
@@ -1796,8 +1961,8 @@
     }
     return h + '</div></div>';
   }
-  function ttRow(r) {
-    return '<tr' + (r[4] ? ' class="split"' : '') + '>' + r.map(function (v, i) { return '<td' + (i === 4 ? ' class="grp"' : '') + '><input value="' + esc(v) + '" aria-label="' + ['일자', '시간', '과목', '강사', '분반'][i] + '"></td>'; }).join('') + '<td><button class="x" data-tt="del-row" title="줄 삭제" aria-label="줄 삭제">×</button></td></tr>';
+  function ttRow(r, sid) {
+    return '<tr' + (r[4] ? ' class="split"' : '') + (sid ? ' data-sid="' + esc(sid) + '"' : '') + '>' + r.map(function (v, i) { return '<td' + (i === 4 ? ' class="grp"' : '') + '><input value="' + esc(v) + '" aria-label="' + ['일자', '시간', '과목', '강사', '분반'][i] + '"></td>'; }).join('') + '<td><button class="x" data-tt="del-row" title="줄 삭제" aria-label="줄 삭제">×</button></td></tr>';
   }
   function fieldF(f, label, val, hint) { return '<label>' + esc(label) + '</label><div><input type="text" data-f="' + f + '" value="' + esc(val || '') + '" aria-label="' + esc(label) + '">' + (hint ? '<div class="hint">' + esc(hint) + '</div>' : '') + '</div>'; }
 
@@ -1855,7 +2020,9 @@
     else if (a === 'paste-apply') {
       var rs = document.getElementById('paste').value.split(/\r?\n/).filter(function (l) { return l.trim(); }).map(function (l) { var p = l.split('\t'); return [0, 1, 2, 3, 4].map(function (i) { return (p[i] || '').trim(); }); });
       if (!rs.length) return toast('붙여넣은 내용이 없어요.');
-      tb.innerHTML = rs.map(ttRow).join(''); document.getElementById('paste-box').style.display = 'none'; toast(rs.length + '줄을 적용했어요. [저장]을 눌러야 반영돼요.');
+      // 날짜·시간·과목이 그대로인 줄은 줄 번호를 이어받는다(이미 답하던 사람의 답이 어긋나지 않게)
+      var old = {}; Array.prototype.forEach.call(tb.rows, function (tr) { var x = Array.prototype.map.call(tr.querySelectorAll('input'), function (i) { return i.value.trim(); }), k = x.slice(0, 3).join('|'); if (tr.dataset.sid) (old[k] = old[k] || []).push(tr.dataset.sid); });
+      tb.innerHTML = rs.map(function (r) { var k = r.slice(0, 3).join('|'); return ttRow(r, old[k] && old[k].shift()); }).join(''); document.getElementById('paste-box').style.display = 'none'; toast(rs.length + '줄을 적용했어요. [저장]을 눌러야 반영돼요.');
     }
   }
 
@@ -1865,6 +2032,8 @@
   function splitLines(s) { return String(s || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean); }
   function pipe(l) { var i = l.indexOf('|'); return i < 0 ? [l.trim(), l.trim()] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }
   function list(s) { return String(s || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
+
+  function slotsOf(c, id) { var L = null; ((c && c.sections) || []).forEach(function (s) { s.blocks.forEach(function (b) { if (b.id === id) L = b.slots; }); }); return L; }
 
   // 화면의 칸 → W
   function collect() {
@@ -1890,13 +2059,15 @@
       } else if (b.type === 'timetable') {
         b.items = splitLines(f('items').value).map(function (l) { var p = pipe(l); return { key: p[0], text: p[1] }; });
         b.labels = list(f('labels').value); b.splitHint = val('splitHint');
-        var slots = [], groups = {};
+        var slots = [], groups = {}, had = {}, top = 0;
+        [b.slots, slotsOf(W0, b.id), slotsOf(BS, b.id)].forEach(function (L) { (L || []).forEach(function (t) { had[t.id] = 1; var m = /^s(\d+)$/.exec(t.id); if (m && +m[1] > top) top = +m[1]; }); });
         el.querySelectorAll('#tt tr').forEach(function (tr) {
           var x = Array.prototype.map.call(tr.querySelectorAll('input'), function (i) { return i.value.trim(); });
-          if (!x[2]) return;
-          var opt = { title: x[2], instructor: x[3] };
+          if (!x.join('')) return; // 과목 이름이 아직 빈 줄은 남겨 두고, 저장할 때 물어본다
+          var opt = { title: x[2], instructor: x[3] }, sid = tr.dataset.sid;
           if (x[4] && groups[x[4]]) { groups[x[4]].options.push(opt); return; }
-          var s = { id: 's' + (slots.length + 1), date: x[0], time: x[1], options: [opt] };
+          if (!sid || slots.some(function (t) { return t.id === sid; })) { do { sid = 's' + (++top); } while (had[sid]); tr.dataset.sid = sid; }
+          var s = { id: sid, date: x[0], time: x[1], options: [opt] };
           if (x[4]) groups[x[4]] = s;
           slots.push(s);
         });
@@ -1911,30 +2082,52 @@
 
   function saveCfg() {
     collect();
-    var cfg = JSON.parse(JSON.stringify(W));
-    // 척도 묶음의 시트 열 머리·영역 이름: 응답이 쌓인 뒤에는 바꾸지 않는다(이어지도록). 응답이 없을 때는 지금 이름을 따른다.
-    var fresh = D.partial ? !(D.meta && +D.meta.count) : !(D.resp && D.resp.rows.length);
-    cfg.sections.forEach(function (s) { s.blocks.forEach(function (b) {
-      if (b.type !== 'scale') return;
-      if (fresh || !b.prefix) b.prefix = b.title || s.title;
-      if (fresh || !b.area) b.area = b.prefix;
+    var id = CUR, d = D, shown = cp(W), mine = cp(W), blank = 0;
+    mine.sections.forEach(function (s) { s.blocks.forEach(function (b) {
+      if (b.type !== 'timetable') return;
+      b.slots.forEach(function (t) { t.options = t.options.filter(function (o) { if (!o.title) blank++; return o.title; }); });
+      b.slots = b.slots.filter(function (t) { return t.options.length; });
     }); });
     var bad = '';
-    cfg.sections.some(function (s) { return s.blocks.some(function (b) { if ((b.type === 'scale' || b.type === 'timetable') && (b.labels.length < 3 || b.labels.length > 7)) { bad = '척도 이름은 쉼표로 구분해 3~7개를 적어 주세요. (5개면 5점 척도)'; return true; } }); });
-    if (!cfg.title) bad = '설문 제목을 입력해 주세요.';
+    mine.sections.some(function (s) { return s.blocks.some(function (b) { if ((b.type === 'scale' || b.type === 'timetable') && (b.labels.length < 3 || b.labels.length > 7)) { bad = '척도 이름은 쉼표로 구분해 3~7개를 적어 주세요. (5개면 5점 척도)'; return true; } }); });
+    if (!mine.title) bad = '설문 제목을 입력해 주세요.';
     if (bad) return toast(bad);
-    var lg = linkedGen(cfg);
-    if (lg && lg !== linkedGen(D.meta) && D.meta.status === OPEN && !askOpenToTrainees(lg)) return;
-    var btn = document.getElementById('save'); btn.disabled = true; btn.textContent = '저장 중…';
-    api('saveConfig', KEY, CUR, cfg).then(function () {
-      D.config = cfg; W = JSON.parse(JSON.stringify(cfg));
-      if (D.partial) delete RES[CUR]; // 미리 받아 둔 결과는 예전 설정 기준이라 버린다
-      D.meta.title = cfg.title; D.meta.course = cfg.course; D.meta.cohort = cfg.cohort;
-      document.querySelector('.top h1').innerHTML = esc(cfg.title) + statusBadge(D.meta.status);
-      toast('저장했어요. 응답 화면에 바로 반영돼요.');
+    if (blank && !confirm('시간표에 과목 이름이 빈 줄이 ' + blank + '개 있어요. 그 줄은 빼고 저장할까요?\n[취소]를 누르면 저장하지 않고, 적던 화면이 그대로 있어요.')) return;
+    var btn = document.getElementById('save'), STOP = {};
+    btn.disabled = true; btn.textContent = '저장 중…';
+    // 보내기 직전에 서버의 지금 설정을 다시 보고, 그사이 바뀐 것(다른 사람이 고친 것, 정한 시각에 자동으로 공개된 것)과 합친다
+    busy(api('getSurvey', id).then(function (r) {
+      var now = r.config, alone = same(now, BS) || (SENT && SENT.id === id && same(now, SENT.cfg)), m = alone ? { v: mine, hit: [], got: 0 } : mergeCfg(BS, W0, mine, now), cfg = m.v;
+      if (m.hit.length && !confirm('그사이 다른 사람(또는 다른 창)이 이 설문 설정을 먼저 저장했어요. 나와 다르게 고친 곳이에요.\n\n· ' + m.hit.slice(0, 8).join('\n· ') + (m.hit.length > 8 ? '\n· 그 밖에 ' + (m.hit.length - 8) + '곳' : '') + '\n\n[확인]을 누르면 위의 곳은 내가 고친 대로 저장하고, 나머지는 다른 사람이 고친 대로 둬요.\n[취소]를 누르면 저장하지 않아요. 적던 것은 그대로 있어요.')) throw STOP;
+      // 척도 묶음의 시트 열 머리·영역 이름: 응답이 쌓인 뒤에는 바꾸지 않는다(이어지도록). 응답이 없을 때는 지금 이름을 따른다.
+      var fresh = d.partial ? !(d.meta && +d.meta.count) : !(d.resp && d.resp.rows.length);
+      cfg.sections.forEach(function (s) { s.blocks.forEach(function (b) {
+        if (b.type !== 'scale') return;
+        if (fresh || !b.prefix) b.prefix = b.title || s.title;
+        if (fresh || !b.area) b.area = b.prefix;
+      }); });
+      var lg = linkedGen(cfg), st = r.status || d.meta.status;
+      if (lg && lg !== linkedGen(now) && st === OPEN && !askOpenToTrainees(lg)) throw STOP;
+      SENT = { id: id, cfg: cp(cfg) };
+      return api('saveConfig', KEY, id, cfg).then(function () { return { cfg: cfg, got: m.got, st: st }; });
+    })).then(function (x) {
+      var cfg = x.cfg, turned = d.meta.status !== x.st; SENT = null;
+      d.config = cfg; d.meta.title = cfg.title; d.meta.course = cfg.course; d.meta.cohort = cfg.cohort; d.meta.status = x.st;
+      if (d.partial) delete RES[id]; // 미리 받아 둔 결과는 예전 설정 기준이라 버린다
+      toast(x.got ? '저장했어요. 그사이 다른 사람이 고친 것도 그대로 남겼어요.' : '저장했어요. 응답 화면에 바로 반영돼요.');
+      if (CUR !== id) return;
+      if (!cfgOn()) { DR = null; return; }
+      collect();
+      if (!same(W, shown)) { BS = mine; W0 = shown; btn.disabled = false; btn.textContent = '저장'; return; } // 저장하는 동안 더 적은 것은 그대로 둔다
+      W = W0 = null; if (turned) return render();
+      document.querySelector('.top h1').innerHTML = esc(cfg.title) + statusBadge(d.meta.status);
+      renderConfig();
+    }).catch(function (e) {
       btn.disabled = false; btn.textContent = '저장';
-      drawConfig();
-    }).catch(function (e) { btn.disabled = false; btn.textContent = '저장'; toast(errMsg(e)); });
+      if (e === STOP) return;
+      if (/^LOGIN/.test(errMsg(e)) && CUR === id && cfgOn() && draftPut()) return toast('로그인이 풀려 저장하지 못했어요. 율곡FEVER!에서 설문 관리를 다시 열고 이 설문의 설정으로 들어오면 적던 것이 그대로 나와요.', 9000);
+      toast(errMsg(e));
+    });
   }
 
   if (EMB && window.parent !== window) document.addEventListener('keydown', function (e) {
